@@ -33,6 +33,8 @@ export interface OrderLine {
   endpointId?: string;
   /** Destination country of the order. */
   country?: string;
+  /** Reservation rank of the order in OneStock (sorted alphabetically: the smallest rank has the highest priority). */
+  reservationRank?: string;
   /** Carrier of the delivery promise. */
   carrier?: string;
   /** Delivery date announced to the customer: Unix timestamp (s or ms) or ISO date. */
@@ -48,6 +50,8 @@ export interface OrderSummary {
   orderTypes: string[];
   customer?: string;
   country?: string;
+  /** Reservation rank of the order in OneStock (sorted alphabetically: the smallest rank has the highest priority). */
+  reservationRank?: string;
   carrier?: string;
   promisedDate?: number | string | null;
   lines: OrderLine[];
@@ -64,6 +68,8 @@ export type OrderDateFilter =
   | { mode: 'absolute'; from?: string; to?: string };
 
 export type Range = { min?: number; max?: number };
+/** Interval of texts compared alphabetically (both bounds included), or a condition on whether the value is filled in. */
+export type TextRange = { min?: string; max?: string; presence?: 'filled' | 'empty' };
 
 /** Order conditions of one group (all to be met). A removed condition is undefined. */
 export interface OrderConditions {
@@ -81,6 +87,8 @@ export interface OrderConditions {
   lineCount?: Range;
   /** Total units of the order. */
   unitCount?: Range;
+  /** Reservation rank of the order: alphabetical interval, or filled in / empty. */
+  reservationRank?: TextRange;
   infoConditions?: InfoCondition[];
 }
 
@@ -95,7 +103,7 @@ export interface LineConditions {
 }
 
 /** Sort key giving the priority of the orders in the wave. */
-export type SortField = 'date' | 'promisedDate' | 'channel' | 'orderType' | 'lineCount' | 'unitCount' | 'country' | 'carrier' | 'info';
+export type SortField = 'date' | 'promisedDate' | 'reservationRank' | 'channel' | 'orderType' | 'lineCount' | 'unitCount' | 'country' | 'carrier' | 'info';
 export interface SortRule {
   id: string;
   field: SortField;

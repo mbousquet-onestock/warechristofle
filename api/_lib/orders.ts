@@ -20,7 +20,7 @@ const INFO_FIELDS = [
   'delivery_promise.original_delivery_option.delivery_routes',
 ];
 /** Optional fields (allowed by GET /orders), asked for first; dropped when OneStock refuses them. */
-const EXTRA_FIELDS = ['line_item_groups.endpoint_id', 'delivery.destination.address'];
+const EXTRA_FIELDS = ['line_item_groups.endpoint_id', 'delivery.destination.address', 'reservation_rank'];
 /** Delivery date announced to the customer: delivery option sent to the customer, and current ETAs. */
 const PROMISE_FIELDS = ['sent_delivery_option', 'current_delivery_etas'];
 const CUSTOMER_FIELDS = ['customer.first_name', 'customer.last_name', 'customer.email'];
@@ -56,6 +56,8 @@ function carrierInfo(o: any): Info | undefined {
 export type OrderLineRow = {
   id: string; orderId: string; date: number | string | null; sku: string; quantity: number; status: string;
   channel?: string; orderTypes?: string[]; customer?: string; endpointId?: string; country?: string; carrier?: string;
+  /** Reservation rank of the order (sorted alphabetically: the smallest rank has the highest priority). */
+  reservationRank?: string;
   /** Delivery date announced to the customer: Unix timestamp or ISO date. */
   promisedDate?: number | string;
   info?: Record<string, Info | undefined>;
@@ -134,6 +136,7 @@ export async function fetchOrderLines(t: Tenant) {
           customer,
           endpointId: str(g.endpoint_id),
           country: countryOf(o),
+          reservationRank: str(o.reservation_rank),
           carrier: carrier?.name ? String(carrier.name) : undefined,
           promisedDate: promisedDate(o),
           ...(Object.values(info).some(Boolean) ? { info } : {}),

@@ -113,6 +113,7 @@ function sampleLines(): OrderLine[] {
         endpointId: (i + j) % 4 === 0 ? 'wh-yainville' : 'wh-paris',
         country,
         carrier,
+        ...(i % 3 === 0 ? { reservationRank: `${String.fromCharCode(65 + (i % 4))}${String(1000 + i * 37).slice(-4)}` } : {}),
         promisedDate: new Date(new Date(date).getTime() + (carrier === 'dhl_express' || carrier === 'chronopost' ? 1 : 3 + (i % 3)) * 86_400_000).toISOString().slice(0, 10),
         info: {
           order: { gift_wrapping: i % 4 === 0 ? 'yes' : 'no', engraving: (i + j) % 9 === 0, vip: i % 6 === 0 },

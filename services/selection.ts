@@ -2,7 +2,7 @@
 // strategy (order conditions, OR groups, line conditions), sorts them by priority and applies the wave limits.
 import type {
   Dataset, Endpoint, InfoCondition, InfoSource, InfoValue, LineConditions, OrderConditions, OrderDateFilter, OrderLine, OrderSummary,
-  Range, Selection, SortRule, WaveCriteria,
+  Range, Selection, SortRule, TextRange, WaveCriteria,
 } from '../types.js';
 
 const DAY = 86_400_000;
@@ -80,7 +80,7 @@ export function groupOrders(lines: OrderLine[]): OrderSummary[] {
   for (const l of lines) {
     let o = map.get(l.orderId);
     if (!o) {
-      o = { id: l.orderId, date: l.date, channel: l.channel, orderTypes: l.orderTypes ?? [], customer: l.customer, country: l.country, carrier: l.carrier, promisedDate: l.promisedDate, lines: [], units: 0 };
+      o = { id: l.orderId, date: l.date, channel: l.channel, orderTypes: l.orderTypes ?? [], customer: l.customer, country: l.country, reservationRank: l.reservationRank, carrier: l.carrier, promisedDate: l.promisedDate, lines: [], units: 0 };
       map.set(l.orderId, o);
     }
     o.lines.push(l);
@@ -90,6 +90,14 @@ export function groupOrders(lines: OrderLine[]): OrderSummary[] {
 }
 
 const terms = (q?: string) => (q ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+/** Alphabetical interval (as OneStock sorts reservation ranks), or filled in / empty. */
+const textInRange = (v: string | undefined, r: TextRange) => {
+  if (r.presence === 'filled') return !!v;
+  if (r.presence === 'empty') return !v;
+  if (r.min === undefined && r.max === undefined) return true;
+  if (!v) return false;
+  return (r.min === undefined || v >= r.min) && (r.max === undefined || v <= r.max);
+};
 const inRange = (v: number, r?: Range) => !r || ((r.min === undefined || v >= r.min) && (r.max === undefined || v <= r.max));
 
 /** Test of a line against the line conditions. */
@@ -118,6 +126,7 @@ function orderMatcher(g: OrderConditions): (o: OrderSummary, lines: OrderLine[])
     if (customerTerms.length && !customerTerms.some((q) => (o.customer ?? '').toLowerCase().includes(q))) return false;
     if (!inRange(o.lines.length, g.lineCount)) return false;
     if (!inRange(o.units, g.unitCount)) return false;
+    if (g.reservationRank && !textInRange(o.reservationRank, g.reservationRank)) return false;
     // Order-level information fields are the same on every line of the order; the first line is read.
     if (g.infoConditions?.some((c) => c.field.trim() && !infoMatches(c, o.lines[0]?.info?.[c.source]?.[c.field.trim()]))) return false;
     if (range) {
@@ -156,6 +165,7 @@ function sortValue(o: OrderSummary, r: SortRule): string | number | undefined {
     case 'channel': return o.channel;
     case 'orderType': return o.orderTypes[0];
     case 'country': return o.country;
+    case 'reservationRank': return o.reservationRank;
     case 'carrier': return o.carrier;
     case 'info': {
       const v = r.infoSource && r.infoField ? o.lines[0]?.info?.[r.infoSource]?.[r.infoField] : undefined;
@@ -249,6 +259,7 @@ export function options(data: Dataset) {
     orderTypes: uniq(data.lines.flatMap((l) => l.orderTypes ?? [])),
     countries: uniq(data.lines.map((l) => l.country)),
     carriers: uniq(data.lines.map((l) => l.carrier)),
+    reservationRanks: uniq(data.lines.map((l) => l.reservationRank)),
     /** Stock points of the site, plus stock points found on the lines. */
     endpoints: [
       ...(data.endpoints ?? []),

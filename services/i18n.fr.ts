@@ -408,4 +408,11 @@ export const fr: Record<string, string> = {
   "Remove {order} from the wave": "Retirer {order} de la vague",
   "Stock available for this order at the stock point, after the orders with a higher priority.": "Stock disponible pour cette commande sur le point de stock, après les commandes plus prioritaires.",
   "Available stock": "Stock disponible",
+  "Reservation rank": "Rang de réservation",
+  "Between": "Entre",
+  "from {value}": "à partir de {value}",
+  "up to {value}": "jusqu’à {value}",
+  "Compared alphabetically, as OneStock sorts the ranks: the smallest rank has the highest priority.": "Comparé par ordre alphabétique, comme OneStock trie les rangs : le plus petit rang est le plus prioritaire.",
+  "Highest priority first (A → Z)": "Plus prioritaires d’abord (A → Z)",
+  "Lowest priority first (Z → A)": "Moins prioritaires d’abord (Z → A)",
 };

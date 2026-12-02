@@ -2,7 +2,7 @@
 // Each tag opens an editor; conditions can be removed and added back. Used for the order conditions (and their
 // OR groups) and the order line conditions of a strategy.
 import React, { useState } from 'react';
-import type { InfoCondition, InfoSource, OrderDateFilter, Range } from '../types';
+import type { InfoCondition, InfoSource, OrderDateFilter, Range, TextRange } from '../types';
 import { OsButton, OsCheckbox, OsFloating, OsTag } from './os';
 import { date as fmtDate, t } from '../services/i18n';
 import { InfoConditionEditor, infoConditionLabel, newInfoCondition } from './InfoConditionEditor';
@@ -11,6 +11,7 @@ export type ConditionDef =
   | { key: string; label: string; kind: 'list'; options: { id: string; name: string }[]; empty: string }
   | { key: string; label: string; kind: 'text'; placeholder: string }
   | { key: string; label: string; kind: 'range'; unit: string }
+  | { key: string; label: string; kind: 'textRange'; values: string[]; hint?: string }
   | { key: string; label: string; kind: 'date' };
 
 /* ---------- editors ---------- */
@@ -33,6 +34,40 @@ const RangeEditor: React.FC<{ id: string; value: Range; onChange: (v: Range) => 
     </div>
   );
 };
+
+/** Editor of an alphabetical interval (e.g. reservation rank), or filled in / empty. */
+const TextRangeEditor: React.FC<{ id: string; value: TextRange; values: string[]; hint?: string; onChange: (v: TextRange) => void }> = ({ id, value, values, hint, onChange }) => {
+  const mode = value.presence ?? 'range';
+  const txt = (s: string) => (s.trim() === '' ? undefined : s.trim());
+  return (
+    <div className="os-col" style={{ gap: 8, padding: 8 }}>
+      <div className="os-seg" role="group">
+        <button type="button" className={mode === 'range' ? 'on' : ''} onClick={() => onChange({ min: value.min, max: value.max })}>{t('Between')}</button>
+        <button type="button" className={mode === 'filled' ? 'on' : ''} onClick={() => onChange({ presence: 'filled' })}>{t('is filled in')}</button>
+        <button type="button" className={mode === 'empty' ? 'on' : ''} onClick={() => onChange({ presence: 'empty' })}>{t('is empty')}</button>
+      </div>
+      {mode === 'range' && (
+        <div className="os-row" style={{ flexWrap: 'nowrap' }}>
+          <label className="os-label-s" htmlFor={`${id}-min`}>{t('From')}</label>
+          <input id={`${id}-min`} className="os-input" style={{ width: 130 }} autoFocus list={`${id}-values`} value={value.min ?? ''} onChange={(e) => onChange({ ...value, min: txt(e.target.value) })} />
+          <label className="os-label-s" htmlFor={`${id}-max`}>{t('to')}</label>
+          <input id={`${id}-max`} className="os-input" style={{ width: 130 }} list={`${id}-values`} value={value.max ?? ''} onChange={(e) => onChange({ ...value, max: txt(e.target.value) })} />
+          <datalist id={`${id}-values`}>{values.slice(0, 200).map((v) => <option key={v} value={v} />)}</datalist>
+        </div>
+      )}
+      {hint && <span className="os-hint">{hint}</span>}
+    </div>
+  );
+};
+
+function textRangeLabel(r: TextRange): string {
+  if (r.presence === 'filled') return t('is filled in');
+  if (r.presence === 'empty') return t('is empty');
+  if (r.min !== undefined && r.max !== undefined) return `${r.min} → ${r.max}`;
+  if (r.min !== undefined) return t('from {value}', { value: r.min });
+  if (r.max !== undefined) return t('up to {value}', { value: r.max });
+  return t('(to fill in)');
+}
 
 export function rangeLabel(r: Range, unit: string): string {
   if (r.min !== undefined && r.max !== undefined) return r.min === r.max ? `${r.min} ${unit}` : `${r.min} – ${r.max} ${unit}`;
@@ -129,7 +164,7 @@ export function ConditionGroup<T extends Obj>({ value, onChange, defs, infoCatal
   const present = (d: ConditionDef) => fields[d.key] !== undefined;
 
   const add = (d: ConditionDef) => {
-    const init = d.kind === 'list' ? [] : d.kind === 'text' ? '' : d.kind === 'range' ? {} : { mode: 'relative', fromDays: 7, toDays: 1 };
+    const init = d.kind === 'list' ? [] : d.kind === 'text' ? '' : d.kind === 'range' || d.kind === 'textRange' ? {} : { mode: 'relative', fromDays: 7, toDays: 1 };
     set(d.key, init);
     setMenu(d.key);
   };
@@ -194,6 +229,11 @@ export function ConditionGroup<T extends Obj>({ value, onChange, defs, infoCatal
       text = (v as string).trim() || t('(to fill in)');
       width = 360;
       editor = <TextEditor id={`${idPrefix}${d.key}`} value={v as string} placeholder={d.placeholder} onChange={(x) => set(d.key, x)} onDone={close} />;
+    } else if (d.kind === 'textRange') {
+      verb = t('{field}:', { field: d.label });
+      text = textRangeLabel(v as TextRange);
+      width = 400;
+      editor = <TextRangeEditor id={`${idPrefix}${d.key}`} value={v as TextRange} values={d.values} hint={d.hint} onChange={(x) => set(d.key, x)} />;
     } else if (d.kind === 'range') {
       verb = t('{field}:', { field: d.label });
       text = rangeLabel(v as Range, d.unit);

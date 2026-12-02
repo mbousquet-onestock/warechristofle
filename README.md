@@ -15,10 +15,11 @@ récupération des commandes, même design system OneStock.
    commandes à traiter, à droite les points de stock :
    - conditions sur la commande : statut de ligne, date de création (relative J-n ou dates fixes), canal de vente,
      type de commande, transporteur, pays de destination, n° de commande, client, nombre de lignes, nombre d'unités,
+     rang de réservation (`reservation_rank` : intervalle alphabétique, renseigné ou vide),
      champs *information* (commande, client, destination, transporteur) ; ET dans un groupe, OU entre groupes ;
    - conditions sur les lignes : article, point de stock, quantité, informations article ; option *commandes
      complètes uniquement* ;
-   - règles de priorité (date de création, date de livraison annoncée au client, canal / type / transporteur / pays dans un ordre personnalisé, nb de lignes, nb
+   - règles de priorité (date de création, date de livraison annoncée au client, rang de réservation, canal / type / transporteur / pays dans un ordre personnalisé, nb de lignes, nb
      d'unités, champ information) ;
    - taille de la vague (max commandes, max unités) et aperçu en direct ;
    - **points de stock** (appliqués dans la simulation, une fois les commandes sélectionnées) : soit les points de
@@ -56,7 +57,7 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | Fonction | Route OneStock |
 |---|---|
 | `POST /api/login` | `POST /v3/login` |
-| `GET /api/orders` | `GET /v3/orders` filtré sur les statuts de lignes paramétrés (2 000 commandes max), avec `line_item_groups.endpoint_id`, `delivery.destination.address` (pays), `sent_delivery_option` (date de livraison annoncée : `eta_end`) et `current_delivery_etas` ; redemandé sans les champs optionnels si OneStock les refuse |
+| `GET /api/orders` | `GET /v3/orders` filtré sur les statuts de lignes paramétrés (2 000 commandes max), avec `line_item_groups.endpoint_id`, `delivery.destination.address` (pays), `reservation_rank`, `sent_delivery_option` (date de livraison annoncée : `eta_end`) et `current_delivery_etas` ; redemandé sans les champs optionnels si OneStock les refuse |
 | `GET /api/sales-channels` | `GET /v3/sales_channels` |
 | `POST /api/items` | `GET /v3/items` `{ item_ids, features: ["name"], lang, get_total }` par lots de 50, puis `filters.ids` pour les articles manquants ; libellés gardés 24 h en base |
 | `GET /api/endpoints` | `GET /v3/endpoints` `{ fields: ["_id", "name", "classification"], type }` — `type` = type de point de stock du paramétrage (ex. `warehouse`) |

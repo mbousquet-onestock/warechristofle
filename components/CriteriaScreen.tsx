@@ -23,6 +23,7 @@ const Section: React.FC<{ title: string; hint?: string; children: React.ReactNod
 const SORT_FIELDS: { value: SortField; label: string; categorical?: boolean }[] = [
   { value: 'date', label: 'Order creation date' },
   { value: 'promisedDate', label: 'Delivery date promised to the customer' },
+  { value: 'reservationRank', label: 'Reservation rank' },
   { value: 'channel', label: 'Sales channel', categorical: true },
   { value: 'orderType', label: 'Order type', categorical: true },
   { value: 'carrier', label: 'Carrier', categorical: true },
@@ -55,6 +56,8 @@ export function orderDefs(o: Options): ConditionDef[] {
     { key: 'customerQuery', label: t('Customer'), kind: 'text', placeholder: t('Name or email') },
     { key: 'lineCount', label: t('Number of lines'), kind: 'range', unit: t('line(s)') },
     { key: 'unitCount', label: t('Number of units'), kind: 'range', unit: t('unit(s)') },
+    { key: 'reservationRank', label: t('Reservation rank'), kind: 'textRange', values: o.reservationRanks,
+      hint: t('Compared alphabetically, as OneStock sorts the ranks: the smallest rank has the highest priority.') },
   ];
 }
 
@@ -111,10 +114,10 @@ const SortEditor: React.FC<{ rules: SortRule[]; onChange: (r: SortRule[]) => voi
                 ) : (
                   <div className="os-seg" role="group">
                     <button type="button" className={r.direction === 'asc' ? 'on' : ''} onClick={() => set(i, { ...r, direction: 'asc' })}>
-                      {r.field === 'date' ? t('Oldest first') : r.field === 'promisedDate' ? t('Earliest first') : t('Smallest first')}
+                      {r.field === 'date' ? t('Oldest first') : r.field === 'promisedDate' ? t('Earliest first') : r.field === 'reservationRank' ? t('Highest priority first (A → Z)') : t('Smallest first')}
                     </button>
                     <button type="button" className={r.direction === 'desc' ? 'on' : ''} onClick={() => set(i, { ...r, direction: 'desc' })}>
-                      {r.field === 'date' ? t('Newest first') : r.field === 'promisedDate' ? t('Latest first') : t('Largest first')}
+                      {r.field === 'date' ? t('Newest first') : r.field === 'promisedDate' ? t('Latest first') : r.field === 'reservationRank' ? t('Lowest priority first (Z → A)') : t('Largest first')}
                     </button>
                   </div>
                 )}
