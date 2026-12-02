@@ -12,7 +12,7 @@ for (const f of ['.env.local', '.env']) {
 }
 
 const PORT = Number(process.env.API_PORT) || 3001;
-const routes = ['config', 'login', 'orders', 'strategies', 'waves', 'items', 'endpoints', 'stocks', 'rulesets', 'cron', 'sales-channels'];
+const routes = ['config', 'login', 'orders', 'strategies', 'waves', 'items', 'endpoints', 'stocks', 'rulesets', 'stock-types', 'cron', 'sales-channels'];
 
 createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);

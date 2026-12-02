@@ -299,6 +299,8 @@ export interface Dataset {
   rulesets?: Ruleset[];
   /** Error while reading the rulesets. */
   rulesetsError?: string;
+  /** Stock types of the site (OneStock GET /configurations, key "stock"). */
+  stockTypes?: { id: string; name: string }[];
   truncated?: boolean;
 }
 

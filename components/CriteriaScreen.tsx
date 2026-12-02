@@ -177,7 +177,9 @@ export const CriteriaScreen: React.FC<{
   stockError?: string | null;
   /** Stock types found in the stocks read. */
   stockTypes?: string[];
-}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, rulesets, rulesetsError, stockError, stockTypes = [] }) => {
+  /** Stock types of the site configuration. */
+  configuredStockTypes?: { id: string; name: string }[];
+}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, rulesets, rulesetsError, stockError, stockTypes = [], configuredStockTypes }) => {
   const result = useMemo(() => buildSelection(orders, criteria, { itemNames }), [orders, criteria, itemNames]);
   const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const totals = selectionTotals(result.selection, byId);
@@ -250,7 +252,7 @@ export const CriteriaScreen: React.FC<{
       <div className="os-col">
         <h2 className="os-title-s" style={{ margin: 0 }}>{t('Stock points')}</h2>
         <Section title={t('Stock types')} hint={t('Stock counted in the available stock of the simulation.')}>
-          <StockTypesSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} seen={stockTypes} />
+          <StockTypesSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} seen={stockTypes} configured={configuredStockTypes} />
         </Section>
         <Section title={t('Stock points used')} hint={t('Stock points that prepare the selected orders, and how they are chosen. Applied in the simulation.')}>
           <StockSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} endpoints={options.endpoints}

@@ -206,6 +206,7 @@ export const staticSource: DataSource = {
       itemNames: names,
       endpoints: ENDPOINTS,
       rulesets: RULESETS,
+      stockTypes: [{ id: 'on_hand', name: 'on_hand' }, { id: 'in_transit', name: 'in_transit' }, { id: 'showroom', name: 'Showroom' }],
       statusOptions: statuses,
       salesChannels: [
         { id: 'ecom-fr', name: 'E-commerce France' },
@@ -280,7 +281,7 @@ function dynamicSource(ctx: HostContext): DataSource {
     mode: 'dynamic',
     context: ctx,
     async loadDataset() {
-      const [orders, settings, salesChannels, endpoints, rulesets] = await Promise.all([
+      const [orders, settings, salesChannels, endpoints, rulesets, stockTypes] = await Promise.all([
         api<{ lines: OrderLine[]; truncated: boolean }>(ctx, 'orders'),
         api<Settings>(ctx, 'config'),
         // Optional: without it, the channels found in the orders are offered.
@@ -289,6 +290,8 @@ function dynamicSource(ctx: HostContext): DataSource {
         api<{ endpoints: Endpoint[] }>(ctx, 'endpoints').then((r) => r.endpoints, () => []),
         // Optional: the OMS orchestration rulesets offered for the stock points of a strategy.
         api<{ rulesets: Ruleset[] }>(ctx, 'rulesets').then((r) => ({ list: r.rulesets }), (e: Error) => ({ list: [] as Ruleset[], error: e.message })),
+        // Optional: stock types of the site configuration.
+        api<{ stockTypes: { id: string; name: string }[] }>(ctx, 'stock-types').then((r) => r.stockTypes, () => []),
       ]);
       // Item titles: optional, the SKU is shown alone when they cannot be read.
       const ids = [...new Set(orders.lines.map((l) => l.sku))];
@@ -296,7 +299,7 @@ function dynamicSource(ctx: HostContext): DataSource {
         ? await api<{ names: Record<string, string> }>(ctx, 'items', { method: 'POST', body: { ids: ids.slice(0, 2000), lang: LANG } }).then((r) => r.names, () => ({}))
         : {};
       return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames, endpoints,
-        rulesets: rulesets.list, ...('error' in rulesets ? { rulesetsError: rulesets.error } : {}) };
+        rulesets: rulesets.list, stockTypes, ...('error' in rulesets ? { rulesetsError: rulesets.error } : {}) };
     },
     async loadStocks(skus, endpoints) {
       if (!skus.length || !endpoints.length) return { levels: [], reservations: [] };

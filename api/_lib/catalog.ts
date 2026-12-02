@@ -5,6 +5,8 @@
 //   - stocks:       GET /v3/stocks { item_ids, endpoint_ids } (no pagination: asked by batches of items);
 //   - reservations: GET /v3/reserved_stocks { filter: { item_ids, endpoint_ids, global: false }, pagination }
 //                   (stock location reservations: available stock = stock on hand − reservations);
+//   - stock types:  GET /v3/configurations { keys: ["stock"] } (response not described by the specification: the stock
+//                   types are looked for under stock_types / types in the "stock" configuration);
 //   - rulesets:     GET /v3/rulesets, then GET /v3/rulesets/{id} { current_ruleset: true } for the rules of each one
 //                   (responses not described by the specification: read tolerantly).
 import { ready } from './db.js';
@@ -212,4 +214,41 @@ export async function reservations(t: Tenant, skus: string[], eps: string[]): Pr
     }
   });
   return out;
+}
+
+type StockType = { id: string; name: string };
+
+/** Stock types found in a configuration value: list of strings, list of { id | type | name }, or map keyed by type. */
+function typesIn(v: unknown): StockType[] {
+  if (Array.isArray(v))
+    return v.flatMap((x): StockType[] => {
+      if (typeof x === 'string' && x) return [{ id: x, name: x }];
+      if (x && typeof x === 'object') {
+        const o = x as Record<string, unknown>;
+        const id = o.id ?? o.type ?? o.stock_type ?? o.key ?? o.name;
+        if (typeof id === 'string' && id) return [{ id, name: typeof o.name === 'string' && o.name ? o.name : typeof o.label === 'string' && o.label ? o.label : id }];
+      }
+      return [];
+    });
+  if (v && typeof v === 'object')
+    return Object.entries(v as Record<string, unknown>).map(([id, x]) => {
+      const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+      return { id, name: typeof o.name === 'string' && o.name ? o.name : typeof o.label === 'string' && o.label ? o.label : id };
+    });
+  return [];
+}
+
+/** Stock types of the site: GET /configurations { keys: ["stock"] }, then stock_types / types wherever they are. */
+export async function stockTypes(t: Tenant): Promise<StockType[]> {
+  const r = await call(t, '/configurations', { keys: ['stock'] });
+  const found = new Map<string, StockType>();
+  const walk = (o: unknown, depth: number, underStock: boolean) => {
+    if (!o || typeof o !== 'object' || depth > 8) return;
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (k === 'stock_types' || (underStock && k === 'types')) typesIn(v).forEach((x) => found.set(x.id, x));
+      if (v && typeof v === 'object') walk(v, depth + 1, underStock || k === 'stock');
+    }
+  };
+  walk(r, 0, false);
+  return [...found.values()];
 }

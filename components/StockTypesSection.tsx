@@ -12,9 +12,16 @@ export const StockTypesSection: React.FC<{
   onChange: (v: StockCriteria) => void;
   /** Stock types found in the stocks read. */
   seen: string[];
-}> = ({ value, onChange, seen }) => {
+  /** Stock types of the site configuration (GET /configurations), with their names. */
+  configured?: { id: string; name: string }[];
+}> = ({ value, onChange, seen, configured = [] }) => {
   const selected = value?.stockTypes?.length ? value.stockTypes : [DEFAULT_STOCK_TYPE];
-  const all = [...new Set([...KNOWN_STOCK_TYPES, ...seen, ...selected])];
+  const all = [...new Set([...configured.map((c) => c.id), ...KNOWN_STOCK_TYPES, ...seen, ...selected])];
+  const label = (type: string) => {
+    if (LABELS[type]) return <>{t(LABELS[type])} <span className="t-secondary">({type})</span></>;
+    const name = configured.find((c) => c.id === type)?.name;
+    return name && name !== type ? <>{name} <span className="t-secondary">({type})</span></> : type;
+  };
   const toggle = (type: string) => {
     if (!value) return;
     const next = selected.includes(type) ? selected.filter((x) => x !== type) : [...selected, type];
@@ -28,7 +35,7 @@ export const StockTypesSection: React.FC<{
         {all.map((type) => (
           <span key={type} style={{ opacity: value ? 1 : 0.5, pointerEvents: value ? undefined : 'none' }}>
             <OsCheckbox checked={selected.includes(type)} onChange={() => toggle(type)}
-              label={LABELS[type] ? <>{t(LABELS[type])} <span className="t-secondary">({type})</span></> : type} />
+              label={label(type)} />
           </span>
         ))}
       </div>
