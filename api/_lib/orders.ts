@@ -19,14 +19,10 @@ const INFO_FIELDS = [
   'delivery.destination.information',
   'delivery_promise.original_delivery_option.delivery_routes',
 ];
-/** Optional fields, asked for first; dropped when OneStock refuses them. */
-const EXTRA_FIELDS = ['line_item_groups.endpoint_id', 'delivery.destination.address.country'];
-/** Delivery date announced to the customer (delivery promise), asked for first; dropped when OneStock refuses it. */
-const PROMISE_FIELDS = [
-  'delivery_promise.original_delivery_option.eta_start',
-  'delivery_promise.original_delivery_option.eta_end',
-  'delivery_promise.original_delivery_option.delivery_date',
-];
+/** Optional fields (allowed by GET /orders), asked for first; dropped when OneStock refuses them. */
+const EXTRA_FIELDS = ['line_item_groups.endpoint_id', 'delivery.destination.address'];
+/** Delivery date announced to the customer: delivery option sent to the customer, and current ETAs. */
+const PROMISE_FIELDS = ['sent_delivery_option', 'current_delivery_etas'];
 const CUSTOMER_FIELDS = ['customer.first_name', 'customer.last_name', 'customer.email'];
 /** Field sets tried in turn when OneStock answers 400/422 to the previous one. */
 const TIERS = [
@@ -65,12 +61,25 @@ export type OrderLineRow = {
   info?: Record<string, Info | undefined>;
 };
 
-/** Delivery date announced to the customer: end of the promised window, else its start, else the delivery date. */
+/**
+ * Delivery date announced to the customer: latest date of the delivery option sent to the customer
+ * (sent_delivery_option.eta_end), else its earliest date, else the current ETA, else the original promise.
+ */
 function promisedDate(o: any): number | string | undefined {
-  const opt = o?.delivery_promise?.original_delivery_option;
-  const route = opt?.delivery_routes?.[0];
-  for (const v of [opt?.eta_end, opt?.delivery_date, opt?.eta_start, route?.eta_end, route?.eta_start])
+  const sent = o?.sent_delivery_option;
+  const cur = o?.current_delivery_etas;
+  const orig = o?.delivery_promise?.original_delivery_option;
+  for (const v of [sent?.eta_end, sent?.eta_start, cur?.eta_end, orig?.eta_end, orig?.eta_start])
     if ((typeof v === 'number' && v > 0) || (typeof v === 'string' && v)) return v;
+  return undefined;
+}
+
+/** Country of the destination address: address.regions.country (code or name), else address.country. */
+function countryOf(o: any): string | undefined {
+  const a = o?.delivery?.destination?.address;
+  const c = a?.regions?.country ?? a?.country;
+  if (typeof c === 'string' && c) return c;
+  if (c && typeof c === 'object') return str(c.code) ?? str(c.name);
   return undefined;
 }
 
@@ -124,7 +133,7 @@ export async function fetchOrderLines(t: Tenant) {
           orderTypes: Array.isArray(o.types) ? o.types.map(String) : undefined,
           customer,
           endpointId: str(g.endpoint_id),
-          country: str(o.delivery?.destination?.address?.country),
+          country: countryOf(o),
           carrier: carrier?.name ? String(carrier.name) : undefined,
           promisedDate: promisedDate(o),
           ...(Object.values(info).some(Boolean) ? { info } : {}),

@@ -17,11 +17,12 @@ export const GET = handle(async (req) => {
     lineStatuses: c?.line_statuses ?? [],
     launchStatus: c?.launch_status ?? '',
     dataMode: c?.data_mode ?? null,
+    stockPointType: c?.stock_point_type ?? '',
     updatedAt: c?.updated_at ?? null,
   });
 });
 
-type Put = { apiUser?: string; password?: string; lineStatuses?: string[]; launchStatus?: string; dataMode?: 'static' | 'dynamic' };
+type Put = { apiUser?: string; password?: string; lineStatuses?: string[]; launchStatus?: string; dataMode?: 'static' | 'dynamic'; stockPointType?: string };
 
 export const PUT = handle(async (req) => {
   requireAdmin(req);
@@ -30,6 +31,8 @@ export const PUT = handle(async (req) => {
   if (b.lineStatuses && (!Array.isArray(b.lineStatuses) || b.lineStatuses.some((s) => typeof s !== 'string' || !s.trim() || s.length > 64)))
     throw new HttpError(400, 'Invalid line statuses');
   if (b.launchStatus !== undefined && (typeof b.launchStatus !== 'string' || b.launchStatus.length > 64)) throw new HttpError(400, 'Invalid launch status');
+  if (b.stockPointType !== undefined && (typeof b.stockPointType !== 'string' || !/^[\w-]{0,64}$/.test(b.stockPointType.trim())))
+    throw new HttpError(400, 'Invalid stock point type');
   if (b.dataMode !== undefined && !['static', 'dynamic'].includes(b.dataMode)) throw new HttpError(400, 'Invalid data mode');
   if (b.apiUser !== undefined && (typeof b.apiUser !== 'string' || b.apiUser.length > 128)) throw new HttpError(400, 'Invalid user');
   if (b.password !== undefined && (typeof b.password !== 'string' || b.password.length > 256)) throw new HttpError(400, 'Invalid password');
@@ -47,6 +50,7 @@ export const PUT = handle(async (req) => {
       line_statuses = coalesce(${statuses ? db.json(statuses) : null}, tenant_config.line_statuses),
       data_mode = coalesce(${b.dataMode ?? null}, tenant_config.data_mode),
       launch_status = case when ${b.launchStatus !== undefined} then nullif(${b.launchStatus?.trim() ?? ''}, '') else tenant_config.launch_status end,
+      stock_point_type = case when ${b.stockPointType !== undefined} then nullif(${b.stockPointType?.trim() ?? ''}, '') else tenant_config.stock_point_type end,
       token = case when ${userChanged} then null else tenant_config.token end,
       updated_at = now()`;
   return json({ ok: true });

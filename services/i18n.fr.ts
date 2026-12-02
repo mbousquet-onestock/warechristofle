@@ -305,6 +305,9 @@ export const fr: Record<string, string> = {
   'When a wave is launched, its order lines move to this status (e.g. released), in priority order. Empty: the statuses do not change.':
     'Au lancement d’une vague, ses lignes passent à ce statut (ex. released), par ordre de priorité. Vide : les statuts ne changent pas.',
   'Save settings': 'Enregistrer le paramétrage',
+  'Stock point type': 'Type de point de stock',
+  'Value of the "endpoint_type" classification of the stock points offered in the stock search (e.g. warehouse). Empty: all stock points.':
+    'Valeur de la classification « endpoint_type » des points de stock proposés dans la recherche de stock (ex. warehouse). Vide : tous les points de stock.',
   'Purge waves': 'Purger les vagues',
   'Deletes the waves of the {mode} source from the history. The order line statuses in OneStock are not changed back.':
     'Supprime de l’historique les vagues de la source {mode}. Les statuts des lignes dans OneStock ne sont pas rétablis.',

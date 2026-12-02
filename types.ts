@@ -243,6 +243,8 @@ export interface Settings {
   launchStatus?: string;
   /** Data source saved for the site; null when not set. */
   dataMode?: 'static' | 'dynamic' | null;
+  /** endpoint_type classification of the stock points offered in the stock search; empty = all. */
+  stockPointType?: string;
 }
 
 export interface SettingsUpdate {
@@ -251,4 +253,5 @@ export interface SettingsUpdate {
   apiUser?: string;
   password?: string;
   lineStatuses?: string[];
+  stockPointType?: string;
 }

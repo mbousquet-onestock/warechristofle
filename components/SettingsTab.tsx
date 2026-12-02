@@ -46,6 +46,7 @@ export const SettingsTab: React.FC<{
   const [statuses, setStatuses] = useState<string[]>([]);
   const [newStatus, setNewStatus] = useState('');
   const [launchStatus, setLaunchStatus] = useState('');
+  const [stockPointType, setStockPointType] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -55,6 +56,7 @@ export const SettingsTab: React.FC<{
         setSettings(s);
         setApiAvailable(true);
         setApiUser(s.apiUser);
+        setStockPointType(s.stockPointType ?? '');
         if (selectedMode === 'dynamic') {
           setStatuses(s.lineStatuses);
           setLaunchStatus(s.launchStatus ?? '');
@@ -135,7 +137,7 @@ export const SettingsTab: React.FC<{
     run(
       () =>
         selectedMode === 'dynamic' && site
-          ? site.save({ lineStatuses: statuses, launchStatus: launchStatus.trim() })
+          ? site.save({ lineStatuses: statuses, launchStatus: launchStatus.trim(), stockPointType: stockPointType.trim() })
           : staticSource.saveSettings({ lineStatuses: statuses, launchStatus: launchStatus.trim() }),
       t('Settings saved.'),
     );
@@ -248,6 +250,12 @@ export const SettingsTab: React.FC<{
           hint={t('When a wave is launched, its order lines move to this status (e.g. released), in priority order. Empty: the statuses do not change.')}>
           <input id="st-launch" className="os-input" style={{ maxWidth: 280 }} placeholder={t('No change')} value={launchStatus} onChange={(e) => setLaunchStatus(e.target.value)} />
         </OsField>
+        {selectedMode === 'dynamic' && (
+          <OsField label={t('Stock point type')} htmlFor="st-ep-type"
+            hint={t('Value of the "endpoint_type" classification of the stock points offered in the stock search (e.g. warehouse). Empty: all stock points.')}>
+            <input id="st-ep-type" className="os-input" style={{ maxWidth: 280 }} placeholder={t('All')} value={stockPointType} onChange={(e) => setStockPointType(e.target.value)} />
+          </OsField>
+        )}
         <div className="os-row" style={{ justifyContent: 'flex-end' }}>
           <OsButton icon="save" disabled={busy || !statuses.length || (selectedMode === 'dynamic' && !context)} onClick={saveData}>{t('Save settings')}</OsButton>
         </div>

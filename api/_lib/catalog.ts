@@ -1,13 +1,11 @@
-// Catalogue data read from OneStock: item titles, stock points (endpoints) and stock levels.
-// The OneStock calls of this file are the ones to check first if the API answers differently:
-//   - item titles:  GET /v3/items with features ["name"] (as in the Flaschenpost template), then GET /v3/items/{id}
-//                   for the items the list did not return;
-//   - stock points: GET /v3/endpoints, fields _id + name (as in the Flaschenpost template);
-//   - stocks:       GET /v3/stocks filtered on items and stock points.
+// Catalogue data read from OneStock (shapes taken from the OneStock API specification):
+//   - item titles:  GET /v3/items { item_ids, features: ["name"], lang, get_total, pagination }
+//                   (the route refuses unknown keys; there is no GET /items/{id});
+//   - stock points: GET /v3/endpoints { fields: ["_id", "name", "classification"], type?, pagination };
+//   - stocks:       GET /v3/stocks { item_ids, endpoint_ids } (no pagination: asked by batches of items).
 import { ready } from './db.js';
 import { HttpError, Tenant } from './http.js';
 import { call } from './onestock.js';
-
 const pick = (v: unknown) => (Array.isArray(v) ? v[0] : v);
 
 /** Title of an item: the "name" feature in the wanted language, else in any language, else a "name" field. */
@@ -27,7 +25,6 @@ function titleOf(item: any, lang: string): string | undefined {
 }
 
 const ITEM_BATCH = 50;
-const MAX_SINGLE_CALLS = 300;
 const CONCURRENCY = 8;
 
 async function pool<T>(items: T[], fn: (x: T) => Promise<void>) {
@@ -49,33 +46,27 @@ export async function itemNames(t: Tenant, ids: string[], lang: string): Promise
   const missing = ids.filter((id) => !names[id]);
   const found: Record<string, string> = {};
 
-  // 1. GET /items by batches of IDs, feature "name".
+  // GET /items by batches of IDs, feature "name" in the interface language (OneStock falls back to the default
+  // language). item_ids first; filters.ids for the items a batch did not return.
   const batches: string[][] = [];
   for (let i = 0; i < missing.length; i += ITEM_BATCH) batches.push(missing.slice(i, i + ITEM_BATCH));
-  await pool(batches, async (batch) => {
+  const read = async (batch: string[], ids: Record<string, unknown>) => {
     try {
-      const r = await call(t, '/items', { features: ['name'], lang, filter: { id: { in: batch } }, pagination: { limit: batch.length, start: 0 } });
+      const r = await call(t, '/items', { ...ids, features: ['name'], lang, get_total: false, pagination: { limit: batch.length, start: 0 } });
       for (const item of (r?.items ?? []) as any[]) {
-        const id = String(item?.id ?? item?._id ?? '');
+        const id = String(item?.id ?? '');
         const name = titleOf(item, lang);
         if (id && name && batch.includes(id)) found[id] = name;
       }
     } catch {
-      /* filter refused: the items are read one by one below */
+      /* the codes are shown alone for this batch */
     }
-  });
-
-  // 2. GET /items/{id} for the items still without a title.
-  const single = missing.filter((id) => !found[id]).slice(0, MAX_SINGLE_CALLS);
-  await pool(single, async (id) => {
-    try {
-      const r = await call(t, `/items/${encodeURIComponent(id)}`, { features: ['name'], lang });
-      const name = titleOf(r?.item ?? r, lang);
-      if (name) found[id] = name;
-    } catch {
-      /* unknown item: the code is shown alone */
-    }
-  });
+  };
+  await pool(batches, (batch) => read(batch, { item_ids: batch }));
+  const rest = missing.filter((id) => !found[id]);
+  const restBatches: string[][] = [];
+  for (let i = 0; i < rest.length; i += ITEM_BATCH) restBatches.push(rest.slice(i, i + ITEM_BATCH));
+  await pool(restBatches, (batch) => read(batch, { filters: { ids: batch } }));
 
   const rows = Object.entries(found).map(([item_id, name]) => ({ env: t.env, site_id: t.siteId, item_id, lang, name }));
   if (rows.length)
@@ -87,15 +78,19 @@ export async function itemNames(t: Tenant, ids: string[], lang: string): Promise
 
 const PAGE = 100;
 
-/** Stock points of the site. */
-export async function endpoints(t: Tenant): Promise<{ id: string; name: string }[]> {
-  const out: { id: string; name: string }[] = [];
+/** Stock points of the site; `type` keeps the stock points of that endpoint_type classification (e.g. warehouse). */
+export async function endpoints(t: Tenant, type?: string | null): Promise<{ id: string; name: string; types: string[] }[]> {
+  const out: { id: string; name: string; types: string[] }[] = [];
   for (let start = 0; start < 5000; start += PAGE) {
-    const r = await call(t, '/endpoints', { fields: ['_id', 'name'], pagination: { limit: PAGE, start } });
-    const page = (r?.endpoints ?? []) as { id?: string; _id?: string; name?: string }[];
+    const r = await call(t, '/endpoints', {
+      fields: ['_id', 'name', 'classification'],
+      ...(type ? { type } : {}),
+      pagination: { limit: PAGE, start },
+    });
+    const page = (r?.endpoints ?? []) as { id?: string; _id?: string; name?: string; classification?: { endpoint_type?: string[] } }[];
     for (const e of page) {
       const id = String(e.id ?? e._id ?? '');
-      if (id) out.push({ id, name: e.name || id });
+      if (id) out.push({ id, name: e.name || id, types: e.classification?.endpoint_type ?? [] });
     }
     if (page.length < PAGE) break;
   }
@@ -113,31 +108,41 @@ function quantityOf(s: any): number {
   return Number(q) || 0;
 }
 
-/** Stock levels of items at stock points. */
+const STOCK_BATCH = 100;
+
+/**
+ * Stock levels of items at stock points: GET /stocks { item_ids, endpoint_ids }. Rows of incoming stock (purchase
+ * order number, or an ETA in the future) are left out: only the stock on hand can serve a wave.
+ */
 export async function stocks(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; quantity: number }[]> {
   if (!skus.length || !eps.length) return [];
-  const out: { endpointId: string; sku: string; quantity: number }[] = [];
+  const sum = new Map<string, { endpointId: string; sku: string; quantity: number }>();
   const batches: string[][] = [];
-  for (let i = 0; i < skus.length; i += ITEM_BATCH) batches.push(skus.slice(i, i + ITEM_BATCH));
+  for (let i = 0; i < skus.length; i += STOCK_BATCH) batches.push(skus.slice(i, i + STOCK_BATCH));
+  const now = Date.now() / 1000;
   let error: Error | undefined;
+  let ok = 0;
   await pool(batches, async (batch) => {
-    for (let start = 0; start < 10_000; start += PAGE) {
-      let r: any;
-      try {
-        r = await call(t, '/stocks', { filter: { item_id: { in: batch }, endpoint_id: { in: eps } }, pagination: { limit: PAGE, start } });
-      } catch (e) {
-        error ||= e as Error;
-        return;
-      }
-      const page = (r?.stocks ?? r?.stock ?? []) as any[];
-      for (const s of page) {
-        const sku = String(s.item_id ?? s.item?.id ?? '');
-        const endpointId = String(s.endpoint_id ?? s.endpoint?.id ?? '');
-        if (sku && endpointId && eps.includes(endpointId)) out.push({ endpointId, sku, quantity: quantityOf(s) });
-      }
-      if (page.length < PAGE) break;
+    let r: any;
+    try {
+      r = await call(t, '/stocks', { item_ids: batch, endpoint_ids: eps });
+      ok++;
+    } catch (e) {
+      error ||= e as Error;
+      return;
+    }
+    const rows = (Array.isArray(r) ? r : r?.stocks ?? r?.stock ?? []) as any[];
+    for (const s of rows) {
+      const sku = String(s.item_id ?? '');
+      const endpointId = String(s.endpoint_id ?? '');
+      if (!sku || !endpointId || !eps.includes(endpointId)) continue;
+      if (s.purchase_order_number || (typeof s.eta_start === 'number' && s.eta_start > now)) continue;
+      const k = `${endpointId}\u0000${sku}`;
+      const cur = sum.get(k) ?? { endpointId, sku, quantity: 0 };
+      cur.quantity += quantityOf(s);
+      sum.set(k, cur);
     }
   });
-  if (error && !out.length) throw new HttpError(502, `Stocks unavailable: ${error.message}`);
-  return out;
+  if (error && !ok) throw new HttpError(502, `Stocks unavailable: ${error.message}`);
+  return [...sum.values()];
 }

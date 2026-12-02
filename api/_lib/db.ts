@@ -33,6 +33,7 @@ export async function ready(): Promise<postgres.Sql> {
         updated_at timestamptz not null default now(),
         primary key (env, site_id)
       )`;
+    await db`alter table tenant_config add column if not exists stock_point_type text`;
     await db`
       create table if not exists strategies (
         env text not null,
@@ -88,13 +89,14 @@ export type ConfigRow = {
   line_statuses: string[];
   launch_status: string | null;
   data_mode: 'static' | 'dynamic' | null;
+  stock_point_type: string | null;
   updated_at: Date;
 };
 
 export async function getConfig(t: Tenant): Promise<ConfigRow | undefined> {
   const db = await ready();
   const rows = await db<ConfigRow[]>`
-    select api_user, api_password_enc, token, token_at, line_statuses, launch_status, data_mode, updated_at
+    select api_user, api_password_enc, token, token_at, line_statuses, launch_status, data_mode, stock_point_type, updated_at
     from tenant_config where env = ${t.env} and site_id = ${t.siteId}`;
   return rows[0];
 }

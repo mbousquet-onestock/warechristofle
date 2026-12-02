@@ -45,6 +45,7 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 - Mot de passe chiffré en AES-256-GCM (`CREDENTIALS_KEY`), jamais renvoyé ; jeton stocké en base et renouvelé sur 401.
 - `SETTINGS_ADMIN_KEY` (optionnel) protège la modification du paramétrage et la purge.
 - Données isolées par environnement + site ID. Handshake UI extension (`extension_ready` / `onestock_data`) dans `index.html`.
+- Formes des appels OneStock vérifiées sur la spécification OpenAPI « API interne OneStock ».
 - Pas encore fait (comme dans le template) : vérification serveur de `extension_signature`.
 
 ## API
@@ -52,11 +53,11 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | Fonction | Route OneStock |
 |---|---|
 | `POST /api/login` | `POST /v3/login` |
-| `GET /api/orders` | `GET /v3/orders` filtré sur les statuts de lignes paramétrés (2 000 commandes max) ; champs optionnels (`line_item_groups.endpoint_id`, pays) redemandés sans eux si OneStock les refuse |
+| `GET /api/orders` | `GET /v3/orders` filtré sur les statuts de lignes paramétrés (2 000 commandes max), avec `line_item_groups.endpoint_id`, `delivery.destination.address` (pays), `sent_delivery_option` (date de livraison annoncée : `eta_end`) et `current_delivery_etas` ; redemandé sans les champs optionnels si OneStock les refuse |
 | `GET /api/sales-channels` | `GET /v3/sales_channels` |
-| `POST /api/items` | `GET /v3/items` (feature `name`, par lots d'ID), puis `GET /v3/items/{id}` pour les articles manquants ; libellés gardés 24 h en base |
-| `GET /api/endpoints` | `GET /v3/endpoints` (`_id`, `name`) |
-| `POST /api/stocks` | `GET /v3/stocks` filtré sur articles et points de stock — **à valider** sur l'environnement (forme non vérifiée) |
+| `POST /api/items` | `GET /v3/items` `{ item_ids, features: ["name"], lang, get_total }` par lots de 50, puis `filters.ids` pour les articles manquants ; libellés gardés 24 h en base |
+| `GET /api/endpoints` | `GET /v3/endpoints` `{ fields: ["_id", "name", "classification"], type }` — `type` = type de point de stock du paramétrage (ex. `warehouse`) |
+| `POST /api/stocks` | `GET /v3/stocks` `{ item_ids, endpoint_ids }` par lots de 100 articles ; le stock à venir (bon de commande, ETA future) est exclu |
 | `GET /api/cron` | exécutions planifiées (Vercel Cron, en-tête `Authorization: Bearer CRON_SECRET`) |
 | `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne, si un statut après lancement est paramétré |
 | `GET/PUT /api/config`, `GET/PUT/PATCH/DELETE /api/strategies`, `GET/DELETE /api/waves` | base de données uniquement |
