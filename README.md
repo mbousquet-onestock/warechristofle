@@ -10,7 +10,7 @@ récupération des commandes, même design system OneStock.
    maintenant. Boutons *Orchestration manuelle* et *Nouvelle stratégie* ; par stratégie : *Préparer la vague*,
    **planifier**, modifier, dupliquer, supprimer, réordonner (glisser ou Alt + flèches).
    Planification : jours, horaires, fuseau horaire. À chaque horaire, la vague est construite (critères + recherche de
-   stock) et lancée automatiquement, sans validation (`api/cron.ts`, Vercel Cron toutes les 15 minutes, mode dynamique).
+   stock) et lancée automatiquement, sans validation (`api/cron.ts`, appelé toutes les 15 minutes par GitHub Actions, mode dynamique).
 2. **Sélection des commandes** (création / modification de stratégie, et orchestration manuelle) :
    - conditions sur la commande : statut de ligne, date de création (relative J-n ou dates fixes), canal de vente,
      type de commande, transporteur, pays de destination, n° de commande, client, nombre de lignes, nombre d'unités,
@@ -58,7 +58,7 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | `POST /api/items` | `GET /v3/items` `{ item_ids, features: ["name"], lang, get_total }` par lots de 50, puis `filters.ids` pour les articles manquants ; libellés gardés 24 h en base |
 | `GET /api/endpoints` | `GET /v3/endpoints` `{ fields: ["_id", "name", "classification"], type }` — `type` = type de point de stock du paramétrage (ex. `warehouse`) |
 | `POST /api/stocks` | `GET /v3/stocks` `{ item_ids, endpoint_ids }` par lots de 100 articles ; le stock à venir (bon de commande, ETA future) est exclu |
-| `GET /api/cron` | exécutions planifiées (Vercel Cron, en-tête `Authorization: Bearer CRON_SECRET`) |
+| `GET /api/cron` | exécutions planifiées (appel toutes les 15 min par `.github/workflows/scheduled-waves.yml`, en-tête `Authorization: Bearer CRON_SECRET`) |
 | `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne, si un statut après lancement est paramétré |
 | `GET/PUT /api/config`, `GET/PUT/PATCH/DELETE /api/strategies`, `GET/DELETE /api/waves` | base de données uniquement |
 
@@ -75,7 +75,11 @@ Ouvrir `http://localhost:3000/?env=qualif&site_id=<site>&settings`.
 ## Déployer sur Vercel
 
 1. Projet Vercel sur ce dépôt ; Storage → base Postgres (Neon), qui définit `DATABASE_URL`.
-2. Variables : `CREDENTIALS_KEY`, `CRON_SECRET` (planification ; le cron toutes les 15 minutes demande un plan Vercel Pro), éventuellement `SETTINGS_ADMIN_KEY` et `VITE_DATA_MODE=dynamic`.
-3. Ouvrir l'extension, onglet Paramétrage : choisir *Dynamique*, saisir utilisateur / mot de passe API et les statuts de lignes.
+2. Variables : `CREDENTIALS_KEY`, `CRON_SECRET` (planification), éventuellement `SETTINGS_ADMIN_KEY` et `VITE_DATA_MODE=dynamic`.
+3. Planification : dans GitHub, Settings → Secrets and variables → Actions, créer la variable `APP_URL` (URL du
+   déploiement) et le secret `CRON_SECRET` (même valeur que sur Vercel). Le workflow *Scheduled waves* appelle
+   `/api/cron` toutes les 15 minutes. (Vercel Cron en plan Hobby n'autorise qu'une exécution par jour : ne pas
+   l'ajouter à `vercel.json` hors plan Pro, sinon le déploiement échoue.)
+4. Ouvrir l'extension, onglet Paramétrage : choisir *Dynamique*, saisir utilisateur / mot de passe API et les statuts de lignes.
 
 Langue : paramètre `lang` envoyé par OneStock (français et anglais ; `npm run i18n:check` liste les textes non traduits).

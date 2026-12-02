@@ -1,8 +1,9 @@
-// GET /api/cron → scheduled runs of the strategies (Vercel Cron, every 15 minutes, see vercel.json).
+// GET /api/cron → scheduled runs of the strategies, called every 15 minutes by the GitHub Actions workflow
+// .github/workflows/scheduled-waves.yml (or by Vercel Cron on a Pro plan).
 // For each site in dynamic mode with a OneStock connection, each strategy whose schedule has a time in the last
 // 20 minutes is run once: orders loaded, selection and stock search as on the screens, then the wave is launched
 // without review. Each run is recorded in schedule_runs so that a time is never run twice.
-// Vercel sends "Authorization: Bearer <CRON_SECRET>"; the route refuses any other call.
+// The caller sends "Authorization: Bearer <CRON_SECRET>"; the route refuses any other call.
 import { ready } from './_lib/db.js';
 import { handle, HttpError, json, Tenant } from './_lib/http.js';
 import { fetchOrderLines } from './_lib/orders.js';

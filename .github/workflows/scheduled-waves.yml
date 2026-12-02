@@ -1,0 +1,21 @@
+# Scheduled runs of the wave strategies: calls /api/cron every 15 minutes (works on every Vercel plan;
+# Vercel Cron on the Hobby plan only allows one run per day).
+# Repository settings → Secrets and variables → Actions:
+#   - variable APP_URL: URL of the deployment, e.g. https://warechristofle.vercel.app
+#   - secret CRON_SECRET: same value as the CRON_SECRET environment variable on Vercel
+name: Scheduled waves
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    if: ${{ vars.APP_URL != '' }}
+    steps:
+      - name: Call /api/cron
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body -sS --max-time 70 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron"
