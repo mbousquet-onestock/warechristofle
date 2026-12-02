@@ -97,7 +97,6 @@ function lineMatcher(c: LineConditions, itemNames: Record<string, string>): (l: 
   const itemTerms = terms(c.itemQuery);
   return (l) => {
     if (itemTerms.length && !itemTerms.some((q) => l.sku.toLowerCase().includes(q) || (itemNames[l.sku] ?? '').toLowerCase().includes(q))) return false;
-    if (c.endpoints && !c.endpoints.includes(l.endpointId ?? '')) return false;
     if (!inRange(l.quantity, c.quantity)) return false;
     if (c.infoConditions?.some((x) => x.field.trim() && !infoMatches(x, l.info?.[x.source]?.[x.field.trim()]))) return false;
     return true;

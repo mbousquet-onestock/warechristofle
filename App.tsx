@@ -93,7 +93,11 @@ const App: React.FC = () => {
     if (!source) return;
     setStrategiesLoading(true);
     try {
-      setStrategies(await source.listStrategies());
+      // The "stock point" line condition no longer exists: the stock points are chosen in the stock criteria.
+      setStrategies((await source.listStrategies()).map((x) => {
+        const { endpoints: _removed, ...line } = (x.criteria.line ?? {}) as typeof x.criteria.line & { endpoints?: string[] };
+        return { ...x, criteria: { ...x.criteria, line } };
+      }));
     } catch (e) {
       setStrategies([]);
       setError(t('The strategies could not be loaded: {error}', { error: (e as Error).message }));

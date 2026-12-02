@@ -104,7 +104,6 @@ export const fr: Record<string, string> = {
   Item: 'Article',
   'SKU or name': 'SKU ou nom',
   'Stock point': 'Point de stock',
-  'No stock point in the loaded lines': 'Aucun point de stock dans les lignes chargées',
   'Line quantity': 'Quantité de la ligne',
   'Order creation date': 'Date de création de la commande',
   'Delivery date promised to the customer': 'Date de livraison annoncée au client',

@@ -61,7 +61,6 @@ export function orderDefs(o: Options): ConditionDef[] {
 export function lineDefs(o: Options): ConditionDef[] {
   return [
     { key: 'itemQuery', label: t('Item'), kind: 'text', placeholder: t('SKU or name') },
-    { key: 'endpoints', label: t('Stock point'), kind: 'list', options: o.endpoints, empty: t('No stock point in the loaded lines') },
     { key: 'quantity', label: t('Line quantity'), kind: 'range', unit: t('unit(s)') },
   ];
 }

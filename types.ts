@@ -88,8 +88,6 @@ export interface OrderConditions {
 export interface LineConditions {
   /** SKU contains one of these comma-separated texts (or item name in the sample data). */
   itemQuery?: string;
-  /** Stock points of the line. */
-  endpoints?: string[];
   /** Quantity of the line. */
   quantity?: Range;
   /** Information fields of the order item. */
