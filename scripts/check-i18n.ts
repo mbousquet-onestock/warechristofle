@@ -9,7 +9,7 @@ const keys = new Set<string>();
 const re = /\bt\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g;
 for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(re)) keys.add(eval(m[1]));
 // Texts translated where they are rendered (t(variable)).
-const dynamic = ['Filter parts not applied: {parts}.', 'No stock point filter: every stock point of the site.',
+const dynamic = ['Stock on hand', 'Stock in transit', 'Filter parts not applied: {parts}.', 'No stock point filter: every stock point of the site.',
   'Sort criteria not simulated: {criteria} (stock points kept in the order of the list).', 'Orchestration ruleset "{name}" not found in the OMS.',
   'No stock point matches the rules of this ruleset.', 'Choose at least one stock point: without it, no order can be served.', 'Order creation date', 'Delivery date promised to the customer', 'Sales channel', 'Order type', 'Carrier', 'Destination country', 'Number of lines', 'Number of units', 'Information field',
   'Order information', 'Customer information', 'Order item information', 'Destination information', 'Carrier information',

@@ -7,6 +7,7 @@ import { buildSelection, orderTime, selectionTotals } from '../services/selectio
 import { ConditionDef, ConditionGroup } from './Conditions';
 import { INFO_SOURCES } from './InfoConditionEditor';
 import { StockSection } from './StockSection';
+import { StockTypesSection } from './StockTypesSection';
 import { OsBadge, OsButton, OsField, OsIcon, OsSwitch, OsTag } from './os';
 import { date, dateTime, num, t } from '../services/i18n';
 
@@ -174,7 +175,9 @@ export const CriteriaScreen: React.FC<{
   rulesets: Ruleset[];
   rulesetsError?: string | null;
   stockError?: string | null;
-}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, rulesets, rulesetsError, stockError }) => {
+  /** Stock types found in the stocks read. */
+  stockTypes?: string[];
+}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, rulesets, rulesetsError, stockError, stockTypes = [] }) => {
   const result = useMemo(() => buildSelection(orders, criteria, { itemNames }), [orders, criteria, itemNames]);
   const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const totals = selectionTotals(result.selection, byId);
@@ -246,6 +249,9 @@ export const CriteriaScreen: React.FC<{
 
       <div className="os-col">
         <h2 className="os-title-s" style={{ margin: 0 }}>{t('Stock points')}</h2>
+        <Section title={t('Stock types')} hint={t('Stock counted in the available stock of the simulation.')}>
+          <StockTypesSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} seen={stockTypes} />
+        </Section>
         <Section title={t('Stock points used')} hint={t('Stock points that prepare the selected orders, and how they are chosen. Applied in the simulation.')}>
           <StockSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} endpoints={options.endpoints}
             rulesets={rulesets} rulesetsError={rulesetsError} stockError={stockError} />

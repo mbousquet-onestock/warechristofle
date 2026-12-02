@@ -345,7 +345,8 @@ const App: React.FC = () => {
               <CriteriaScreen manual={flow.manual} name={flow.strategy.name} description={flow.strategy.description}
                 onNameChange={(name) => set({ name })} onDescriptionChange={(description) => set({ description })}
                 criteria={flow.strategy.criteria} onChange={(criteria) => set({ criteria })}
-                orders={orders!} options={opts!} itemNames={data!.itemNames} rulesets={data!.rulesets ?? []} rulesetsError={data!.rulesetsError} stockError={stockError} />
+                orders={orders!} options={opts!} itemNames={data!.itemNames} rulesets={data!.rulesets ?? []} rulesetsError={data!.rulesetsError} stockError={stockError}
+                stockTypes={[...new Set(stocks.levels.map((l) => l.type ?? 'on_hand'))]} />
             ) : flow.step === 'simulation' ? (
               <SimulationScreen sim={sim!} options={opts!} itemNames={data!.itemNames} stockSearch={!!flow.strategy.criteria.stock}
                 stockError={flow.strategy.criteria.stock ? stockError : null} stockLoading={stockLoading}

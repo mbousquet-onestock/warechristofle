@@ -35,15 +35,16 @@ export class Allocator {
 
   constructor(private plan: AllocationPlan, stock: StockData) {
     const wanted = new Set(planEndpoints(plan));
+    const types = new Set(plan.stockTypes);
     for (const s of stock.levels) {
-      if (!wanted.has(s.endpointId)) continue;
+      if (!wanted.has(s.endpointId) || !types.has(s.type ?? 'on_hand')) continue;
       const k = key(s.endpointId, s.sku);
       this.avail.set(k, (this.avail.get(k) ?? 0) + Math.max(0, s.quantity));
     }
     const safety = Math.max(0, plan.safetyStock ?? 0);
     if (safety) for (const [k, v] of this.avail) this.avail.set(k, Math.max(0, v - safety));
     for (const r of stock.reservations) {
-      if (!wanted.has(r.endpointId) || r.quantity <= 0) continue;
+      if (!wanted.has(r.endpointId) || r.quantity <= 0 || !types.has(r.stockType ?? 'on_hand')) continue;
       const k = key(r.endpointId, r.sku);
       this.avail.set(k, (this.avail.get(k) ?? 0) - r.quantity);
       const o = this.own.get(r.orderId) ?? new Map<string, number>();

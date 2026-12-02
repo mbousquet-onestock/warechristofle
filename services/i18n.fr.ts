@@ -415,4 +415,9 @@ export const fr: Record<string, string> = {
   "Compared alphabetically, as OneStock sorts the ranks: the smallest rank has the highest priority.": "Comparé par ordre alphabétique, comme OneStock trie les rangs : le plus petit rang est le plus prioritaire.",
   "Highest priority first (A → Z)": "Plus prioritaires d’abord (A → Z)",
   "Lowest priority first (Z → A)": "Moins prioritaires d’abord (Z → A)",
+  "Stock types": "Types de stock",
+  "Stock counted in the available stock of the simulation.": "Stock compté dans le stock disponible de la simulation.",
+  "Choose the stock points first: the stock types apply to their stock.": "Choisissez d’abord les points de stock : les types de stock s’appliquent à leur stock.",
+  "Stock on hand": "Stock physique",
+  "Stock in transit": "Stock en transit",
 };

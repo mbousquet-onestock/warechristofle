@@ -158,6 +158,8 @@ export interface StockCriteria {
   uncovered: 'exclude' | 'partial';
   /** Units kept at each stock point for each item, not given to the wave. */
   safetyStock?: number;
+  /** Stock types counted in the available stock (OneStock stock type: on_hand, in_transit…); undefined = on_hand. */
+  stockTypes?: string[];
 }
 
 /** One step of the stock search: stock points tried for an order, how they are sorted, how many may serve it. */
@@ -199,6 +201,8 @@ export interface StockLevel {
   endpointId: string;
   sku: string;
   quantity: number;
+  /** OneStock stock type (on_hand, in_transit…); undefined = on_hand. */
+  type?: string;
 }
 
 /** Stock reserved at a stock point for an order (GET /reserved_stocks, stock location reservations). */
@@ -207,6 +211,8 @@ export interface Reservation {
   sku: string;
   orderId: string;
   quantity: number;
+  /** Stock type of the reserved stock; undefined = on_hand. */
+  stockType?: string;
 }
 
 /** Stock used by the simulation: available = quantity on hand − reservations of other orders. */

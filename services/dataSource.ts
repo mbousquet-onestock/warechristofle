@@ -152,6 +152,8 @@ function sampleStocks(): StockLevel[] {
     { endpointId: 'wh-paris', sku, quantity: i % 4 === 1 ? 0 : 3 + ((i * 7) % 9) },
     { endpointId: 'wh-yainville', sku, quantity: 10 + ((i * 5) % 30) },
     { endpointId: 'store-royale', sku, quantity: i % 3 },
+    // Incoming stock (counted only when the "in transit" stock type is chosen).
+    ...(i % 4 === 1 ? [{ endpointId: 'wh-paris', sku, quantity: 20, type: 'in_transit' }] : []),
   ]);
 }
 

@@ -118,12 +118,14 @@ function quantityOf(s: any): number {
 const STOCK_BATCH = 100;
 
 /**
- * Stock levels of items at stock points: GET /stocks { item_ids, endpoint_ids }. Rows of incoming stock (purchase
- * order number, or an ETA in the future) are left out: only the stock on hand can serve a wave.
+ * Stock levels of items at stock points: GET /stocks { item_ids, endpoint_ids }, summed per stock point, item and stock
+ * type. The type is the one OneStock gives (type / stock_type); without it, rows with a purchase order number or an
+ * ETA in the future are incoming stock (in_transit), the others stock on hand (on_hand). The simulation keeps the
+ * stock types chosen in the strategy.
  */
-export async function stocks(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; quantity: number }[]> {
+export async function stocks(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; quantity: number; type: string }[]> {
   if (!skus.length || !eps.length) return [];
-  const sum = new Map<string, { endpointId: string; sku: string; quantity: number }>();
+  const sum = new Map<string, { endpointId: string; sku: string; quantity: number; type: string }>();
   const batches: string[][] = [];
   for (let i = 0; i < skus.length; i += STOCK_BATCH) batches.push(skus.slice(i, i + STOCK_BATCH));
   const now = Date.now() / 1000;
@@ -143,9 +145,10 @@ export async function stocks(t: Tenant, skus: string[], eps: string[]): Promise<
       const sku = String(s.item_id ?? '');
       const endpointId = String(s.endpoint_id ?? '');
       if (!sku || !endpointId || !eps.includes(endpointId)) continue;
-      if (s.purchase_order_number || (typeof s.eta_start === 'number' && s.eta_start > now)) continue;
-      const k = `${endpointId}\u0000${sku}`;
-      const cur = sum.get(k) ?? { endpointId, sku, quantity: 0 };
+      const incoming = !!s.purchase_order_number || (typeof s.eta_start === 'number' && s.eta_start > now);
+      const type = String(s.type || s.stock_type || (incoming ? 'in_transit' : 'on_hand'));
+      const k = `${endpointId}\u0000${sku}\u0000${type}`;
+      const cur = sum.get(k) ?? { endpointId, sku, quantity: 0, type };
       cur.quantity += quantityOf(s);
       sum.set(k, cur);
     }
@@ -187,9 +190,9 @@ export async function rulesets(t: Tenant): Promise<{ id: string; name: string; r
 }
 
 /** Stock location reservations of items at stock points (global: false), by batches of items. */
-export async function reservations(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; orderId: string; quantity: number }[]> {
+export async function reservations(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; orderId: string; quantity: number; stockType: string }[]> {
   if (!skus.length || !eps.length) return [];
-  const out: { endpointId: string; sku: string; orderId: string; quantity: number }[] = [];
+  const out: { endpointId: string; sku: string; orderId: string; quantity: number; stockType: string }[] = [];
   const batches: string[][] = [];
   for (let i = 0; i < skus.length; i += STOCK_BATCH) batches.push(skus.slice(i, i + STOCK_BATCH));
   await pool(batches, async (batch) => {
@@ -197,10 +200,13 @@ export async function reservations(t: Tenant, skus: string[], eps: string[]): Pr
       const r = await call(t, '/reserved_stocks', { filter: { item_ids: batch, endpoint_ids: eps, global: false }, pagination: { limit: PAGE, start } });
       const page = (r?.reserved_stocks ?? []) as any[];
       for (const x of page) {
-        if (x.global || x.purchase_order_number) continue;
+        if (x.global) continue;
         const endpointId = String(x.endpoint_id ?? '');
         const sku = String(x.item_id ?? '');
-        if (endpointId && sku && eps.includes(endpointId)) out.push({ endpointId, sku, orderId: String(x.order_id ?? ''), quantity: Number(x.quantity) || 0 });
+        if (endpointId && sku && eps.includes(endpointId)) out.push({
+          endpointId, sku, orderId: String(x.order_id ?? ''), quantity: Number(x.quantity) || 0,
+          stockType: String(x.stock_type || (x.purchase_order_number ? 'in_transit' : 'on_hand')),
+        });
       }
       if (page.length < PAGE) break;
     }

@@ -22,6 +22,8 @@ récupération des commandes, même design system OneStock.
    - règles de priorité (date de création, date de livraison annoncée au client, rang de réservation, canal / type / transporteur / pays dans un ordre personnalisé, nb de lignes, nb
      d'unités, champ information) ;
    - taille de la vague (max commandes, max unités) et aperçu en direct ;
+   - **types de stock** comptés dans le stock disponible (`on_hand` stock physique par défaut, `in_transit` en transit,
+     autres types du site) ; les réservations sont filtrées sur les mêmes types ;
    - **points de stock** (appliqués dans la simulation, une fois les commandes sélectionnées) : soit les points de
      stock saisis, triés par ordre de la liste ou « le plus de stock d'abord », commande complète ou éclatement
      (nombre maximum de points de stock par commande) ; soit un **jeu de règles d'orchestration de l'OMS**
@@ -61,7 +63,7 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | `GET /api/sales-channels` | `GET /v3/sales_channels` |
 | `POST /api/items` | `GET /v3/items` `{ item_ids, features: ["name"], lang, get_total }` par lots de 50, puis `filters.ids` pour les articles manquants ; libellés gardés 24 h en base |
 | `GET /api/endpoints` | `GET /v3/endpoints` `{ fields: ["_id", "name", "classification"], type }` — `type` = type de point de stock du paramétrage (ex. `warehouse`) |
-| `POST /api/stocks` | `GET /v3/stocks` `{ item_ids, endpoint_ids }` par lots de 100 articles (le stock à venir — bon de commande, ETA future — est exclu) et `GET /v3/reserved_stocks` `{ filter: { item_ids, endpoint_ids, global: false } }` : stock disponible = stock physique − réservations des autres commandes − stock de sécurité |
+| `POST /api/stocks` | `GET /v3/stocks` `{ item_ids, endpoint_ids }` par lots de 100 articles, par type de stock (`type`/`stock_type` ; sans type : `in_transit` pour un bon de commande ou une ETA future, `on_hand` sinon) et `GET /v3/reserved_stocks` `{ filter: { item_ids, endpoint_ids, global: false } }` : stock disponible = stock physique − réservations des autres commandes − stock de sécurité |
 | `GET /api/rulesets` | `GET /v3/rulesets`, puis `GET /v3/rulesets/{id}` `{ current_ruleset: true }` pour les règles (réponses non décrites par la spec : lecture tolérante) |
 | `GET /api/cron` | exécutions planifiées (appel toutes les 15 min par `.github/workflows/scheduled-waves.yml`, en-tête `Authorization: Bearer CRON_SECRET`) |
 | `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne : `endpoint_id` (affectation au point de stock) et/ou `line_item_group: { from, to }` |

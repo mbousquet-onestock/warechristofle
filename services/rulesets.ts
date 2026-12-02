@@ -16,6 +16,8 @@ export interface StepReading extends AllocationStep {
 
 export interface AllocationPlan {
   steps: StepReading[];
+  /** Stock types counted in the available stock. */
+  stockTypes: string[];
   uncovered: 'exclude' | 'partial';
   safetyStock?: number;
   /** Problem that prevents the plan from serving any order (no stock point, ruleset not found…). */
@@ -128,7 +130,7 @@ export function normalizeStock(sc: StockCriteria): StockCriteria {
 /** Allocation plan of the stock criteria of a strategy. */
 export function buildPlan(stock: StockCriteria, endpoints: Endpoint[], rulesets: Ruleset[]): AllocationPlan {
   const sc = normalizeStock(stock);
-  const base = { uncovered: sc.uncovered, safetyStock: sc.safetyStock };
+  const base = { uncovered: sc.uncovered, safetyStock: sc.safetyStock, stockTypes: sc.stockTypes?.length ? sc.stockTypes : [DEFAULT_STOCK_TYPE] };
   if (sc.source === 'ruleset') {
     const rs = rulesets.find((r) => r.id === sc.rulesetId);
     if (!rs) return { ...base, steps: [], error: { text: 'Orchestration ruleset "{name}" not found in the OMS.', vars: { name: sc.rulesetName ?? sc.rulesetId ?? '' } } };
@@ -142,6 +144,11 @@ export function buildPlan(stock: StockCriteria, endpoints: Endpoint[], rulesets:
     steps: [{ name: 'manual', endpoints: sc.endpoints, sort: sc.sort ?? 'priority', maxSplits: sc.rule === 'complete' ? 1 : sc.maxSplits, notes: [] }],
   };
 }
+
+/** Stock type counted when none is chosen: the stock on hand. */
+export const DEFAULT_STOCK_TYPE = 'on_hand';
+/** Stock types of OneStock offered even before any stock is read. */
+export const KNOWN_STOCK_TYPES = ['on_hand', 'in_transit'];
 
 /** Stock points whose stock must be read for a plan. */
 export const planEndpoints = (p: AllocationPlan) => [...new Set(p.steps.flatMap((s) => s.endpoints))];
