@@ -1,13 +1,18 @@
 // Simulation of a wave before it is validated: the stock point of each line of the selected orders, in priority
-// order (the stock search of the strategy, or the stock point already set on the line in OneStock).
-import type { OrderLine, OrderSummary, Selection, StockCriteria, StockLevel } from '../types';
-import { Allocator, Coverage } from './allocation';
+// order, following the allocation plan of the strategy (manual stock points or OMS ruleset). Without stock
+// criteria, the stock point already set on the line in OneStock is kept.
+// Pure code, shared by the browser (simulation screen) and the server (scheduled runs).
+import type { OrderLine, OrderSummary, Selection, StockLevel } from '../types.js';
+import { Allocator, Coverage } from './allocation.js';
+import type { AllocationPlan } from './rulesets.js';
 
 export interface SimulatedOrder {
   id: string;
   priority: number;
   order: OrderSummary;
   coverage: Coverage;
+  /** Step (manual list or rule of the ruleset) that served the order. */
+  step?: string;
   lines: { line: OrderLine; endpointId: string | null; kept: boolean }[];
 }
 
@@ -21,8 +26,8 @@ export interface Simulation {
   partial: number;
 }
 
-export function simulate(selection: Selection, byId: Map<string, OrderSummary>, stock: StockCriteria | undefined, stocks: StockLevel[]): Simulation {
-  const allocator = stock ? new Allocator(stock, stocks) : null;
+export function simulate(selection: Selection, byId: Map<string, OrderSummary>, plan: AllocationPlan | null, stocks: StockLevel[]): Simulation {
+  const allocator = plan ? new Allocator(plan, stocks) : null;
   const orders: SimulatedOrder[] = [];
   selection.orderIds.forEach((id) => {
     const o = byId.get(id);
@@ -37,7 +42,7 @@ export function simulate(selection: Selection, byId: Map<string, OrderSummary>, 
     allocator.commit(a);
     const kept = new Set(a.kept.map((l) => l.id));
     orders.push({
-      id, priority: orders.length + 1, order: o, coverage: a.coverage,
+      id, priority: orders.length + 1, order: o, coverage: a.coverage, step: a.step,
       lines: lines.map((line) => ({ line, endpointId: a.endpoints[line.id], kept: kept.has(line.id) })),
     });
   });
@@ -64,4 +69,20 @@ export function simulate(selection: Selection, byId: Map<string, OrderSummary>, 
     excluded: orders.filter((o) => !o.lines.some((l) => l.kept)).length,
     partial: orders.filter((o) => o.lines.some((l) => l.kept) && o.lines.some((l) => !l.kept)).length,
   };
+}
+
+/** Lines of a simulation to send in a wave, in priority order, with their stock point. */
+export function waveOrdersOf(sim: Simulation, itemNames: Record<string, string> = {}) {
+  return sim.orders
+    .map((o) => ({
+      orderId: o.id,
+      lines: o.lines.filter((l) => l.kept).map((l) => ({
+        id: l.line.id, sku: l.line.sku, quantity: l.line.quantity, status: l.line.status,
+        ...(itemNames[l.line.sku] ? { name: itemNames[l.line.sku] } : {}),
+        ...(l.endpointId ? { endpointId: l.endpointId } : {}),
+        ...(l.line.endpointId ? { previousEndpointId: l.line.endpointId } : {}),
+      })),
+    }))
+    .filter((o) => o.lines.length)
+    .map((o, i) => ({ ...o, priority: i + 1 }));
 }

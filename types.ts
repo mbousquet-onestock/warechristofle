@@ -128,25 +128,64 @@ export interface WaveCriteria {
 }
 
 /**
- * Stock search of a strategy.
- * single: one stock point prepares the whole wave.
- * multiple: several stock points, in priority order, with an orchestration rule:
- *   complete: each order is prepared by the first stock point (by priority) that has all its lines (no split);
- *   split: same, and when no stock point has the whole order, each line goes to the first stock point (by priority)
- *          that has it, up to `maxSplits` stock points per order.
+ * Stock points of a strategy: the stock points that prepare the orders selected, used by the simulation and the
+ * launch (each line is assigned to a stock point). Two ways to choose them:
+ *  - manual: the stock points entered, sorted by their order in the list or by the stock they hold for the order;
+ *  - ruleset: an orchestration ruleset already defined in the OMS (GET /rulesets): its rules are tried in turn,
+ *    each with its stock point filter, its sort criteria and its maximum number of stock points per order.
  * Orders are served in priority order and consume the stock, so the first orders are served first.
  */
 export interface StockCriteria {
-  mode: 'single' | 'multiple';
-  /** Stock points in priority order (single: the first one only). */
+  source: 'manual' | 'ruleset';
+  /** manual: stock points, in priority order. */
   endpoints: string[];
+  /** manual: order in which the stock points are tried for each order. */
+  sort: 'priority' | 'stock';
+  /** manual: complete order on one stock point, or split allowed. */
   rule: 'complete' | 'split';
-  /** split: maximum number of stock points per order; undefined = no limit. */
+  /** manual, split: maximum number of stock points per order; undefined = no limit. */
   maxSplits?: number;
+  /** ruleset: OMS orchestration ruleset. */
+  rulesetId?: string;
+  rulesetName?: string;
   /** Order that cannot be fully served: left out of the wave, or kept with the lines that can be served. */
   uncovered: 'exclude' | 'partial';
   /** Units kept at each stock point for each item, not given to the wave. */
   safetyStock?: number;
+}
+
+/** One step of the stock search: stock points tried for an order, how they are sorted, how many may serve it. */
+export interface AllocationStep {
+  name: string;
+  endpoints: string[];
+  sort: 'priority' | 'stock';
+  /** Maximum number of stock points per order (1 = complete order on one stock point); undefined = no limit. */
+  maxSplits?: number;
+}
+
+/** Stock point of the site (OneStock GET /endpoints). */
+export interface Endpoint {
+  id: string;
+  name: string;
+  /** Classification values, e.g. { endpoint_type: ["warehouse"] }. */
+  classification?: Record<string, string[]>;
+}
+
+/** Orchestration ruleset of the OMS (GET /rulesets), with its rules as returned by OneStock. */
+export interface Ruleset {
+  id: string;
+  name: string;
+  rules: RulesetRule[];
+}
+
+export interface RulesetRule {
+  name?: string;
+  /** Stock point filter of the rule (OneStock format). */
+  filter?: unknown;
+  sort_criteria?: { sort_by?: string; desc?: boolean; interval?: number }[];
+  min?: number;
+  max?: number;
+  stock_constraints?: { types?: string[] };
 }
 
 /** Stock of an item at a stock point (available quantity). */
@@ -229,7 +268,11 @@ export interface Dataset {
   /** Sales channels of the site (OneStock GET /sales_channels); empty when unavailable. */
   salesChannels?: { id: string; name: string }[];
   /** Stock points of the site (OneStock GET /endpoints). */
-  endpoints?: { id: string; name: string }[];
+  endpoints?: Endpoint[];
+  /** Orchestration rulesets of the OMS (OneStock GET /rulesets). */
+  rulesets?: Ruleset[];
+  /** Error while reading the rulesets. */
+  rulesetsError?: string;
   truncated?: boolean;
 }
 

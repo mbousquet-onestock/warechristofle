@@ -1,7 +1,7 @@
 // Screen 2: criteria of a strategy (or of a manual orchestration): order conditions with OR groups, order line
 // conditions, priority rules and wave limits, with a live preview of the orders selected.
 import React, { useMemo } from 'react';
-import type { InfoSource, OrderConditions, OrderSummary, SortField, SortRule, StockLevel, WaveCriteria } from '../types';
+import type { InfoSource, OrderConditions, OrderSummary, Ruleset, SortField, SortRule, WaveCriteria } from '../types';
 import type { Options } from '../services/selection';
 import { buildSelection, orderTime, selectionTotals } from '../services/selection';
 import { ConditionDef, ConditionGroup } from './Conditions';
@@ -169,10 +169,11 @@ export const CriteriaScreen: React.FC<{
   orders: OrderSummary[];
   options: Options;
   itemNames?: Record<string, string>;
-  stocks?: StockLevel[];
+  rulesets: Ruleset[];
+  rulesetsError?: string | null;
   stockError?: string | null;
-}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, stocks, stockError }) => {
-  const result = useMemo(() => buildSelection(orders, criteria, { itemNames, stocks }), [orders, criteria, itemNames, stocks]);
+}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, rulesets, rulesetsError, stockError }) => {
+  const result = useMemo(() => buildSelection(orders, criteria, { itemNames }), [orders, criteria, itemNames]);
   const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const totals = selectionTotals(result.selection, byId);
   const oDefs = orderDefs(options);
@@ -195,6 +196,9 @@ export const CriteriaScreen: React.FC<{
         </Section>
       )}
 
+      <div className="cr-columns">
+      <div className="os-col">
+        <h2 className="os-title-s" style={{ margin: 0 }}>{t('Orders to process')}</h2>
       <Section title={t('Orders')} hint={t('Conditions combine with AND inside a group; an order is taken when it meets all the conditions of at least one group.')}>
         <ConditionGroup value={criteria.order} onChange={(order) => onChange({ ...criteria, order })} defs={oDefs} infoCatalog={options.info}
           infoSources={ORDER_INFO} idPrefix="g1-" empty={t('No condition: every loaded order is taken.')} />
@@ -222,10 +226,6 @@ export const CriteriaScreen: React.FC<{
         </div>
       </Section>
 
-      <Section title={t('Stock search')} hint={t('Stock points that prepare the orders of the wave and how they are chosen.')}>
-        <StockSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} endpoints={options.endpoints} stockError={stockError} />
-      </Section>
-
       <Section title={t('Priority')} hint={t('Order of the orders in the wave: priority 1 is prepared first. It can be changed order by order on the next screen.')}>
         <SortEditor rules={criteria.sort} onChange={(sort) => onChange({ ...criteria, sort })} options={options} />
       </Section>
@@ -240,6 +240,16 @@ export const CriteriaScreen: React.FC<{
           </OsField>
         </div>
       </Section>
+      </div>
+
+      <div className="os-col">
+        <h2 className="os-title-s" style={{ margin: 0 }}>{t('Stock points')}</h2>
+        <Section title={t('Stock points used')} hint={t('Stock points that prepare the selected orders, and how they are chosen. Applied in the simulation.')}>
+          <StockSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} endpoints={options.endpoints}
+            rulesets={rulesets} rulesetsError={rulesetsError} stockError={stockError} />
+        </Section>
+      </div>
+      </div>
 
       <section className="os-card flush">
         <div className="os-card-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -251,11 +261,6 @@ export const CriteriaScreen: React.FC<{
             <div className="os-kpi"><span className="l">{t('Units')}</span><span className="v">{num(totals.units)}</span></div>
           </div>
         </div>
-        {result.uncovered > 0 && (
-          <p className="os-label-s t-secondary" style={{ margin: 0, padding: '0 16px 4px' }}>
-            {t('{count} matching order(s) left out: not enough stock.', { count: result.uncovered })}
-          </p>
-        )}
         {result.overLimit > 0 && (
           <p className="os-label-s t-secondary" style={{ margin: 0, padding: '0 16px 8px' }}>
             {t('{count} matching order(s) left out by the wave size.', { count: result.overLimit })}

@@ -1,11 +1,13 @@
-// Launch of a wave: saves it and, when a status after launch is set in the settings, moves each OneStock order line
-// (line item group) of the wave to that status, highest priority first: PATCH /line_item_groups/{id} { from, to }.
+// Launch of a wave: saves it and, highest priority first, for each OneStock order line (line item group):
+//   - assigns it to the stock point chosen by the simulation (endpoint_id), when it differs from its current one;
+//   - moves it to the status after launch set in the settings (line_item_group: { from, to }), if any;
+// in one call per line: PATCH /line_item_groups/{id}.
 // Used by POST /api/waves (manual validation) and by the scheduled runs (api/cron.ts).
 import { getConfig, ready } from './db.js';
 import { HttpError, Tenant } from './http.js';
 import { call } from './onestock.js';
 
-export type WaveLine = { id: string; sku: string; name?: string; quantity: number; status: string; endpointId?: string };
+export type WaveLine = { id: string; sku: string; name?: string; quantity: number; status: string; endpointId?: string; previousEndpointId?: string };
 export type WaveOrder = { orderId: string; priority: number; lines: WaveLine[] };
 export type Wave = {
   id?: string;
@@ -42,15 +44,20 @@ export async function launchWave(t: Tenant, b: Wave) {
   const cfg = await getConfig(t);
   const target = cfg?.launch_status || '';
   const allLines = sorted.flatMap((o) => o.lines.map((l) => ({ ...l, orderId: o.orderId })));
-  if (target && allLines.length > MAX_LINES) throw new HttpError(400, `Too many order lines to update at once (${allLines.length}, max ${MAX_LINES})`);
+  const assign = (l: WaveLine) => !!l.endpointId && l.endpointId !== l.previousEndpointId;
+  const toUpdate = allLines.filter((l) => assign(l) || (target && l.status !== target));
+  if (toUpdate.length > MAX_LINES) throw new HttpError(400, `Too many order lines to update at once (${toUpdate.length}, max ${MAX_LINES})`);
 
   const failed = new Map<string, string>();
-  if (target) {
-    const queue = allLines.filter((l) => l.status !== target);
+  {
+    const queue = [...toUpdate];
     const worker = async () => {
       for (let l = queue.shift(); l; l = queue.shift()) {
         try {
-          await call(t, `/line_item_groups/${encodeURIComponent(l.id)}`, { line_item_group: { from: l.status, to: target } }, 'PATCH');
+          await call(t, `/line_item_groups/${encodeURIComponent(l.id)}`, {
+            ...(assign(l) ? { endpoint_id: l.endpointId } : {}),
+            ...(target && l.status !== target ? { line_item_group: { from: l.status, to: target } } : {}),
+          }, 'PATCH');
         } catch (e) {
           failed.set(l.id, (e as Error).message.slice(0, 300));
         }
@@ -68,7 +75,7 @@ export async function launchWave(t: Tenant, b: Wave) {
     manual: !!b.manual,
     scheduled: !!b.scheduled,
     orders: sorted,
-    statusUpdate: target
+    statusUpdate: target || toUpdate.length
       ? {
           target,
           updated: allLines.filter((l) => !failed.has(l.id)).length,
@@ -78,5 +85,5 @@ export async function launchWave(t: Tenant, b: Wave) {
   };
   const db = await ready();
   await db`insert into waves (env, site_id, id, data) values (${t.env}, ${t.siteId}, ${wave.id!}, ${db.json(wave as never)})`;
-  return { wave, target, updated: target ? allLines.length - failed.size : 0, failed: failed.size };
+  return { wave, target, updated: toUpdate.length - failed.size, failed: failed.size };
 }

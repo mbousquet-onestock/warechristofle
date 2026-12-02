@@ -11,28 +11,31 @@ récupération des commandes, même design system OneStock.
    **planifier**, modifier, dupliquer, supprimer, réordonner (glisser ou Alt + flèches).
    Planification : jours, horaires, fuseau horaire. À chaque horaire, la vague est construite (critères + recherche de
    stock) et lancée automatiquement, sans validation (`api/cron.ts`, appelé toutes les 15 minutes par GitHub Actions, mode dynamique).
-2. **Sélection des commandes** (création / modification de stratégie, et orchestration manuelle) :
+2. **Sélection des commandes** (création / modification de stratégie, et orchestration manuelle). À gauche les
+   commandes à traiter, à droite les points de stock :
    - conditions sur la commande : statut de ligne, date de création (relative J-n ou dates fixes), canal de vente,
      type de commande, transporteur, pays de destination, n° de commande, client, nombre de lignes, nombre d'unités,
      champs *information* (commande, client, destination, transporteur) ; ET dans un groupe, OU entre groupes ;
    - conditions sur les lignes : article, point de stock, quantité, informations article ; option *commandes
      complètes uniquement* ;
-   - **recherche de stock** : un ou plusieurs points de stock, classés par priorité ; règle d'orchestration
-     *commande complète sur un seul point de stock* ou *éclatement autorisé ligne par ligne* (un seul point de stock
-     quand c'est possible, nombre maximum de points de stock par commande) ; commande non servie en totalité écartée ou
-     gardée avec les lignes en stock ; stock de sécurité. Les commandes sont servies par ordre de priorité et consomment
-     le stock ;
    - règles de priorité (date de création, date de livraison annoncée au client, canal / type / transporteur / pays dans un ordre personnalisé, nb de lignes, nb
      d'unités, champ information) ;
-   - taille de la vague (max commandes, max unités) et aperçu en direct.
+   - taille de la vague (max commandes, max unités) et aperçu en direct ;
+   - **points de stock** (appliqués dans la simulation, une fois les commandes sélectionnées) : soit les points de
+     stock saisis, triés par ordre de la liste ou « le plus de stock d'abord », commande complète ou éclatement
+     (nombre maximum de points de stock par commande) ; soit un **jeu de règles d'orchestration de l'OMS**
+     (`GET /rulesets`) : ses règles sont essayées tour à tour, chacune avec son filtre de points de stock, ses critères
+     de tri et son maximum (`max`) de points de stock par commande. L'écran montre comment chaque règle est appliquée
+     et signale ce qui ne peut pas être simulé (critère de tri `distance`, partie de filtre inconnue). Commande non
+     servie en totalité écartée ou gardée avec les lignes en stock ; stock de sécurité.
 3. **Commandes de la vague** : liste des commandes sélectionnées par priorité. Retrait (unitaire ou en masse),
    ajout de commandes chargées (en tête ou en fin, avec indication éligible / hors critères), priorité modifiable
    (saisie du rang, glisser-déposer, flèches, *mettre en premier*), inclusion / exclusion ligne par ligne.
    La colonne *Livraison annoncée* montre la date de livraison promise au client ; le détail montre code et libellé article.
 4. **Simulation et validation** (lancement manuel) : commandes envoyées, partielles, écartées ; répartition par point de
-   stock ; point de stock de chaque ligne. *Valider et lancer* enregistre la vague (avec le point de stock de chaque
-   ligne) et, si un statut après lancement est paramétré, passe chaque ligne à ce statut dans OneStock par ordre de
-   priorité (`PATCH /v3/line_item_groups/{id}`). En exécution planifiée, ce même résultat est lancé automatiquement.
+   stock ; point de stock de chaque ligne. *Valider et lancer* affecte le stock du point de stock à la préparation de
+   la commande : pour chaque ligne, par ordre de priorité, `PATCH /v3/line_item_groups/{id}` avec `endpoint_id` (quand
+   le point de stock change) et `line_item_group: { from, to }` (si un statut après lancement est paramétré). En exécution planifiée, ce même résultat est lancé automatiquement.
 5. **Paramétrage** (masqué) : l'onglet après *Vagues* est invisible tant qu'on ne le survole pas ; `?settings` dans
    l'URL l'ouvre directement. Source de données, environnement + site ID, **utilisateur et mot de passe API**
    (jeton demandé par `POST /login`), statuts de lignes à récupérer, statut après lancement, purge des vagues.
@@ -58,8 +61,9 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | `POST /api/items` | `GET /v3/items` `{ item_ids, features: ["name"], lang, get_total }` par lots de 50, puis `filters.ids` pour les articles manquants ; libellés gardés 24 h en base |
 | `GET /api/endpoints` | `GET /v3/endpoints` `{ fields: ["_id", "name", "classification"], type }` — `type` = type de point de stock du paramétrage (ex. `warehouse`) |
 | `POST /api/stocks` | `GET /v3/stocks` `{ item_ids, endpoint_ids }` par lots de 100 articles ; le stock à venir (bon de commande, ETA future) est exclu |
+| `GET /api/rulesets` | `GET /v3/rulesets`, puis `GET /v3/rulesets/{id}` `{ current_ruleset: true }` pour les règles (réponses non décrites par la spec : lecture tolérante) |
 | `GET /api/cron` | exécutions planifiées (appel toutes les 15 min par `.github/workflows/scheduled-waves.yml`, en-tête `Authorization: Bearer CRON_SECRET`) |
-| `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne, si un statut après lancement est paramétré |
+| `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne : `endpoint_id` (affectation au point de stock) et/ou `line_item_group: { from, to }` |
 | `GET/PUT /api/config`, `GET/PUT/PATCH/DELETE /api/strategies`, `GET/DELETE /api/waves` | base de données uniquement |
 
 ## Lancer

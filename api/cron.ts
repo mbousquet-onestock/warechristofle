@@ -7,37 +7,39 @@
 import { ready } from './_lib/db.js';
 import { handle, HttpError, json, Tenant } from './_lib/http.js';
 import { fetchOrderLines } from './_lib/orders.js';
-import { itemNames, stocks } from './_lib/catalog.js';
+import { endpoints, itemNames, rulesets, stocks } from './_lib/catalog.js';
+import { getConfig } from './_lib/db.js';
 import { launchWave } from './_lib/launch.js';
 import { buildSelection, groupOrders } from '../services/selection.js';
-import { stockEndpoints } from '../services/allocation.js';
+import { buildPlan, planEndpoints } from '../services/rulesets.js';
+import { simulate, waveOrdersOf } from '../services/simulation.js';
 import { slotsBetween } from '../services/schedule.js';
 import type { Strategy } from '../types.js';
 
 const WINDOW_MS = 20 * 60_000;
 
+/** Same steps as on the screens: selection, simulation with the stock points of the strategy, launch. */
 async function runStrategy(t: Tenant, s: Strategy) {
   const { lines } = await fetchOrderLines(t);
   const orders = groupOrders(lines);
-  const eps = stockEndpoints(s.criteria.stock);
-  const skus = [...new Set(lines.map((l) => l.sku))];
-  const stockLevels = eps.length ? await stocks(t, skus.slice(0, 2000), eps) : [];
-  const names = s.criteria.line.itemQuery ? await itemNames(t, skus.slice(0, 2000), 'en').catch(() => ({})) : {};
-  const r = buildSelection(orders, s.criteria, { itemNames: names, stocks: stockLevels });
-  if (!r.selection.orderIds.length) return { orders: 0 };
-  const byId = new Map(orders.map((o) => [o.id, o]));
-  const waveOrders = r.selection.orderIds.map((id, i) => {
-    const keep = new Set(r.selection.lineIds[id]);
-    return {
-      orderId: id,
-      priority: i + 1,
-      lines: byId.get(id)!.lines.filter((l) => keep.has(l.id)).map((l) => ({
-        id: l.id, sku: l.sku, quantity: l.quantity, status: l.status, ...(r.endpoints[l.id] ? { endpointId: r.endpoints[l.id]! } : {}),
-      })),
-    };
-  });
+  const skus = [...new Set(lines.map((l) => l.sku))].slice(0, 2000);
+  const names = s.criteria.line.itemQuery ? await itemNames(t, skus, 'en').catch(() => ({})) : {};
+  const sel = buildSelection(orders, s.criteria, { itemNames: names });
+  if (!sel.selection.orderIds.length) return { orders: 0 };
+
+  let plan = null;
+  if (s.criteria.stock) {
+    const cfg = await getConfig(t);
+    const [eps, rs] = await Promise.all([endpoints(t, cfg?.stock_point_type), s.criteria.stock.source === 'ruleset' ? rulesets(t) : Promise.resolve([])]);
+    plan = buildPlan(s.criteria.stock, eps, rs as never);
+    if (plan.error) throw new Error(plan.error.text.replace(/\{(\w+)\}/g, (_, k) => String(plan!.error!.vars?.[k] ?? '')));
+  }
+  const levels = plan ? await stocks(t, skus, planEndpoints(plan)) : [];
+  const sim = simulate(sel.selection, new Map(orders.map((o) => [o.id, o])), plan, levels);
+  const waveOrders = waveOrdersOf(sim);
+  if (!waveOrders.length) return { orders: 0 };
   const res = await launchWave(t, { strategyId: s.id, strategyName: s.name, scheduled: true, orders: waveOrders });
-  return { orders: waveOrders.length, waveId: res.wave.id, units: waveOrders.reduce((n, o) => n + o.lines.reduce((m, l) => m + l.quantity, 0), 0), lines: waveOrders.reduce((n, o) => n + o.lines.length, 0) };
+  return { orders: sim.sent.orders, lines: sim.sent.lines, units: sim.sent.units, waveId: res.wave.id };
 }
 
 export const GET = handle(async (req) => {

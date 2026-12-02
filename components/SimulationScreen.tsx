@@ -23,7 +23,7 @@ export const SimulationScreen: React.FC<{
   return (
     <div className="os-col">
       {!stockSearch && (
-        <OsAlert>{t('This strategy has no stock search: the stock point shown is the one already set on the line in OneStock.')}</OsAlert>
+        <OsAlert>{t('This strategy has no stock points: the stock point shown is the one already set on the line in OneStock.')}</OsAlert>
       )}
       {stockLoading && <OsAlert>{t('Reading the stocks…')}</OsAlert>}
       {stockError && <OsAlert color="red">{t('The stocks could not be read: {error}', { error: stockError })}</OsAlert>}
@@ -74,6 +74,7 @@ export const SimulationScreen: React.FC<{
                 <th>{t('Order')}</th>
                 <th>{t('Result')}</th>
                 <th>{t('Stock points')}</th>
+                <th>{t('Rule')}</th>
                 <th className="r">{t('Lines sent')}</th>
                 <th className="r">{t('Units')}</th>
               </tr>
@@ -100,13 +101,14 @@ export const SimulationScreen: React.FC<{
                           : <OsBadge text={t('Complete')} color="green" />}
                       </td>
                       <td>{eps.map((e) => epName(e) ?? t('No stock point')).join(', ') || '—'}</td>
+                      <td className="t-secondary">{o.step ? (o.step === 'manual' ? t('Stock points entered') : o.step) : '—'}</td>
                       <td className="r">{kept.length < o.lines.length ? `${kept.length} / ${o.lines.length}` : kept.length}</td>
                       <td className="r">{kept.reduce((n, l) => n + l.line.quantity, 0)}</td>
                     </tr>
                     {isOpen && (
                       <tr className="detail">
                         <td />
-                        <td colSpan={5}>
+                        <td colSpan={6}>
                           <table className="os-table">
                             <thead>
                               <tr>
@@ -133,7 +135,7 @@ export const SimulationScreen: React.FC<{
                   </React.Fragment>
                 );
               })}
-              {!sim.orders.length && <tr><td colSpan={6} className="os-empty">{t('The wave is empty: add orders or change the criteria.')}</td></tr>}
+              {!sim.orders.length && <tr><td colSpan={7} className="os-empty">{t('The wave is empty: add orders or change the criteria.')}</td></tr>}
             </tbody>
           </table>
         </div>

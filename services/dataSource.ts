@@ -2,7 +2,7 @@
 //  - static: sample orders generated in the browser, strategies and waves kept in the browser;
 //  - dynamic: OneStock API through the Vercel functions, settings, strategies and waves in the database.
 // VITE_DATA_MODE only sets the default mode of a site that has none saved.
-import type { Dataset, LaunchResult, NewWave, OrderLine, Settings, SettingsUpdate, StockLevel, Strategy, Wave } from '../types';
+import type { Dataset, Endpoint, LaunchResult, NewWave, OrderLine, Ruleset, Settings, SettingsUpdate, StockLevel, Strategy, Wave } from '../types';
 import { api } from './api';
 import type { HostContext } from './context';
 import { LANG } from './i18n';
@@ -126,10 +126,22 @@ function sampleLines(): OrderLine[] {
   return lines;
 }
 
-const ENDPOINTS = [
-  { id: 'wh-paris', name: 'Entrepôt Paris Nord' },
-  { id: 'wh-yainville', name: 'Manufacture Yainville' },
-  { id: 'store-royale', name: 'Boutique Paris Royale' },
+const ENDPOINTS: Endpoint[] = [
+  { id: 'wh-paris', name: 'Entrepôt Paris Nord', classification: { endpoint_type: ['warehouse'], region: ['idf'] } },
+  { id: 'wh-yainville', name: 'Manufacture Yainville', classification: { endpoint_type: ['warehouse'], region: ['normandie'] } },
+  { id: 'store-royale', name: 'Boutique Paris Royale', classification: { endpoint_type: ['store'], region: ['idf'] } },
+];
+
+/** Sample OMS orchestration rulesets (same shape as POST /rulesets: rules with filter, sort_criteria, max). */
+const RULESETS: Ruleset[] = [
+  {
+    id: 'rs-ecom',
+    name: 'E-commerce standard',
+    rules: [
+      { name: 'Entrepôts, commande complète', filter: { classification: [{ endpoint_type: [['warehouse']] }] }, sort_criteria: [{ sort_by: 'stock', desc: true }], max: 1 },
+      { name: 'Entrepôts et boutiques, éclatement', filter: { classification: [{ endpoint_type: [['warehouse'], ['store']] }] }, sort_criteria: [{ sort_by: 'distance' }], max: 2 },
+    ],
+  },
 ];
 
 /** Sample stock: stable per item and stock point, some items out of stock in Paris. */
@@ -152,6 +164,7 @@ const sampleStrategies = (): Strategy[] => [
       order: { statuses: ['new'], carriers: ['dhl_express', 'chronopost'] },
       orGroups: [{ statuses: ['new'], infoConditions: [{ id: 'vip', source: 'order', field: 'vip', type: 'boolean', operator: 'eq', values: ['true'] }] }],
       maxOrders: 30,
+      stock: { source: 'ruleset', rulesetId: 'rs-ecom', rulesetName: 'E-commerce standard', endpoints: [], sort: 'priority', rule: 'complete', uncovered: 'exclude' },
     },
   },
   {
@@ -184,6 +197,7 @@ export const staticSource: DataSource = {
         .filter((l) => statuses.includes(l.status)),
       itemNames: names,
       endpoints: ENDPOINTS,
+      rulesets: RULESETS,
       statusOptions: statuses,
       salesChannels: [
         { id: 'ecom-fr', name: 'E-commerce France' },
@@ -257,20 +271,23 @@ function dynamicSource(ctx: HostContext): DataSource {
     mode: 'dynamic',
     context: ctx,
     async loadDataset() {
-      const [orders, settings, salesChannels, endpoints] = await Promise.all([
+      const [orders, settings, salesChannels, endpoints, rulesets] = await Promise.all([
         api<{ lines: OrderLine[]; truncated: boolean }>(ctx, 'orders'),
         api<Settings>(ctx, 'config'),
         // Optional: without it, the channels found in the orders are offered.
         api<{ salesChannels: { id: string; name: string }[] }>(ctx, 'sales-channels').then((r) => r.salesChannels, () => []),
         // Optional: without it, the stock points found on the lines are offered.
-        api<{ endpoints: { id: string; name: string }[] }>(ctx, 'endpoints').then((r) => r.endpoints, () => []),
+        api<{ endpoints: Endpoint[] }>(ctx, 'endpoints').then((r) => r.endpoints, () => []),
+        // Optional: the OMS orchestration rulesets offered for the stock points of a strategy.
+        api<{ rulesets: Ruleset[] }>(ctx, 'rulesets').then((r) => ({ list: r.rulesets }), (e: Error) => ({ list: [] as Ruleset[], error: e.message })),
       ]);
       // Item titles: optional, the SKU is shown alone when they cannot be read.
       const ids = [...new Set(orders.lines.map((l) => l.sku))];
       const itemNames = ids.length
         ? await api<{ names: Record<string, string> }>(ctx, 'items', { method: 'POST', body: { ids: ids.slice(0, 2000), lang: LANG } }).then((r) => r.names, () => ({}))
         : {};
-      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames, endpoints };
+      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames, endpoints,
+        rulesets: rulesets.list, ...('error' in rulesets ? { rulesetsError: rulesets.error } : {}) };
     },
     async loadStocks(skus, endpoints) {
       if (!skus.length || !endpoints.length) return [];

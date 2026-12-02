@@ -1,7 +1,10 @@
-// Stock search: chooses the stock point of each line of the wave, order by order in priority order.
+// Stock search: chooses the stock point of each line of the wave, order by order in priority order, following an
+// allocation plan (steps tried in turn: the manual stock points, or the rules of an OMS ruleset).
 // Each order served consumes the stock, so the orders with the highest priority are served first.
 // Pure code, shared by the browser (simulation) and the server (scheduled runs).
-import type { OrderLine, StockCriteria, StockLevel } from '../types.js';
+import type { OrderLine, StockLevel } from '../types.js';
+import type { AllocationPlan, StepReading } from './rulesets.js';
+import { planEndpoints } from './rulesets.js';
 
 export type Coverage = 'full' | 'partial' | 'none';
 
@@ -11,84 +14,104 @@ export interface OrderAllocation {
   endpoints: Record<string, string | null>;
   /** Lines that enter the wave: all lines when fully served, the served lines when partial orders are kept, none otherwise. */
   kept: OrderLine[];
+  /** Step (manual list or rule of the ruleset) that served the order. */
+  step?: string;
 }
 
 const key = (endpointId: string, sku: string) => `${endpointId}\u0000${sku}`;
 
 export class Allocator {
   private avail = new Map<string, number>();
-  private eps: string[];
 
-  constructor(private sc: StockCriteria, stocks: StockLevel[]) {
-    this.eps = sc.mode === 'single' ? sc.endpoints.slice(0, 1) : sc.endpoints;
-    const safety = Math.max(0, sc.safetyStock ?? 0);
-    const wanted = new Set(this.eps);
+  constructor(private plan: AllocationPlan, stocks: StockLevel[]) {
+    const wanted = new Set(planEndpoints(plan));
     for (const s of stocks) {
       if (!wanted.has(s.endpointId)) continue;
       const k = key(s.endpointId, s.sku);
       this.avail.set(k, (this.avail.get(k) ?? 0) + Math.max(0, s.quantity));
     }
+    const safety = Math.max(0, plan.safetyStock ?? 0);
     if (safety) for (const [k, v] of this.avail) this.avail.set(k, Math.max(0, v - safety));
   }
 
-  private has = (ep: string, l: OrderLine, used = new Map<string, number>()) =>
-    (this.avail.get(key(ep, l.sku)) ?? 0) - (used.get(key(ep, l.sku)) ?? 0) >= l.quantity;
+  private left = (ep: string, sku: string, used: Map<string, number>) => (this.avail.get(key(ep, sku)) ?? 0) - (used.get(key(ep, sku)) ?? 0);
+
+  /** Stock points of a step in the order they are tried for these lines. */
+  private ordered(step: StepReading, lines: OrderLine[]): string[] {
+    if (step.sort !== 'stock') return step.endpoints;
+    const none = new Map<string, number>();
+    const score = (ep: string) => {
+      let served = 0;
+      let units = 0;
+      for (const l of lines) {
+        const q = this.left(ep, l.sku, none);
+        if (q >= l.quantity) served++;
+        units += Math.max(0, q);
+      }
+      return served * 1e9 + units;
+    };
+    return [...step.endpoints].sort((a, b) => score(b) - score(a));
+  }
+
+  /** Lines served by a step: one stock point for the whole order when possible, else split within the maximum. */
+  private tryStep(step: StepReading, lines: OrderLine[]): Record<string, string | null> {
+    const eps = this.ordered(step, lines);
+    const endpoints: Record<string, string | null> = Object.fromEntries(lines.map((l) => [l.id, null]));
+    const take = (ep: string, l: OrderLine, used: Map<string, number>) => {
+      if (this.left(ep, l.sku, used) < l.quantity) return false;
+      used.set(key(ep, l.sku), (used.get(key(ep, l.sku)) ?? 0) + l.quantity);
+      return true;
+    };
+    // 1. A single stock point that has every line.
+    for (const ep of eps) {
+      const used = new Map<string, number>();
+      if (lines.every((l) => take(ep, l, used))) {
+        lines.forEach((l) => (endpoints[l.id] = ep));
+        return endpoints;
+      }
+    }
+    // 2. Split: each line from the first stock point that has it, within the maximum of stock points.
+    const max = step.maxSplits && step.maxSplits > 0 ? step.maxSplits : Infinity;
+    if (max > 1) {
+      const used = new Map<string, number>();
+      const chosen: string[] = [];
+      for (const l of lines) {
+        const ep = (chosen.length >= max ? chosen : eps).find((e) => take(e, l, used));
+        if (!ep) continue;
+        endpoints[l.id] = ep;
+        if (!chosen.includes(ep)) chosen.push(ep);
+      }
+      return endpoints;
+    }
+    // 3. Complete orders only: the stock point that serves the most lines (used when partial orders are kept).
+    let best: Record<string, string | null> = endpoints;
+    let bestCount = 0;
+    for (const ep of eps) {
+      const used = new Map<string, number>();
+      const served = lines.filter((l) => take(ep, l, used));
+      if (served.length > bestCount) {
+        bestCount = served.length;
+        best = { ...endpoints, ...Object.fromEntries(served.map((l) => [l.id, ep])) };
+      }
+    }
+    return best;
+  }
 
   /** Proposed allocation of an order with the stock left; nothing is consumed. */
   propose(lines: OrderLine[]): OrderAllocation {
-    const endpoints: Record<string, string | null> = Object.fromEntries(lines.map((l) => [l.id, null]));
-    if (!this.eps.length) return { coverage: 'none', endpoints, kept: [] };
-
-    // First stock point (by priority) that has every line of the order: no split when it can be avoided.
-    const fits = (ep: string) => {
-      const used = new Map<string, number>();
-      return lines.every((l) => {
-        if (!this.has(ep, l, used)) return false;
-        used.set(key(ep, l.sku), (used.get(key(ep, l.sku)) ?? 0) + l.quantity);
-        return true;
-      });
-    };
-    const whole = this.eps.find(fits);
-    if (whole) {
-      lines.forEach((l) => (endpoints[l.id] = whole));
-      return { coverage: 'full', endpoints, kept: lines };
+    const empty: Record<string, string | null> = Object.fromEntries(lines.map((l) => [l.id, null]));
+    if (this.plan.error) return { coverage: 'none', endpoints: empty, kept: [] };
+    let best: { endpoints: Record<string, string | null>; served: OrderLine[]; step: string } | undefined;
+    for (const step of this.plan.steps) {
+      if (!step.endpoints.length) continue;
+      const endpoints = this.tryStep(step, lines);
+      const served = lines.filter((l) => endpoints[l.id]);
+      if (served.length === lines.length) return { coverage: 'full', endpoints, kept: lines, step: step.name };
+      if (served.length > (best?.served.length ?? 0)) best = { endpoints, served, step: step.name };
     }
-
-    if (this.sc.mode === 'single' || this.sc.rule === 'complete') {
-      if (this.sc.uncovered === 'exclude') return { coverage: 'none', endpoints, kept: [] };
-      // Partial orders kept: the stock point that serves the most lines, by priority on a tie.
-      let best: { ep: string; served: OrderLine[] } | undefined;
-      for (const e of this.eps) {
-        const u = new Map<string, number>();
-        const served = lines.filter((l) => {
-          if (!this.has(e, l, u)) return false;
-          u.set(key(e, l.sku), (u.get(key(e, l.sku)) ?? 0) + l.quantity);
-          return true;
-        });
-        if (served.length > (best?.served.length ?? 0)) best = { ep: e, served };
-      }
-      if (!best) return { coverage: 'none', endpoints, kept: [] };
-      best.served.forEach((l) => (endpoints[l.id] = best!.ep));
-      return { coverage: 'partial', endpoints, kept: best.served };
-    }
-
-    // Split (no stock point has the whole order): each line from the first stock point (by priority) that has it,
-    // within the maximum of stock points per order.
-    const used = new Map<string, number>();
-    const chosen: string[] = [];
-    const max = this.sc.maxSplits && this.sc.maxSplits > 0 ? this.sc.maxSplits : Infinity;
-    for (const l of lines) {
-      const candidates = chosen.length >= max ? chosen : this.eps;
-      const ep = candidates.find((e) => this.has(e, l, used));
-      if (!ep) continue;
-      endpoints[l.id] = ep;
-      used.set(key(ep, l.sku), (used.get(key(ep, l.sku)) ?? 0) + l.quantity);
-      if (!chosen.includes(ep)) chosen.push(ep);
-    }
-    const served = lines.filter((l) => endpoints[l.id]);
-    if (served.length === lines.length) return { coverage: 'full', endpoints, kept: lines };
-    if (!served.length || this.sc.uncovered === 'exclude') return { coverage: served.length ? 'partial' : 'none', endpoints, kept: [] };
-    return { coverage: 'partial', endpoints, kept: served };
+    if (!best) return { coverage: 'none', endpoints: empty, kept: [] };
+    if (this.plan.uncovered === 'exclude') return { coverage: 'partial', endpoints: best.endpoints, kept: [] };
+    return { coverage: 'partial', endpoints: best.endpoints, kept: best.served, step: best.step };
   }
 
   /** Consumes the stock of the lines kept. */
@@ -101,6 +124,3 @@ export class Allocator {
     }
   }
 }
-
-/** Stock points whose stock must be read for criteria. */
-export const stockEndpoints = (sc?: StockCriteria) => (!sc ? [] : sc.mode === 'single' ? sc.endpoints.slice(0, 1) : sc.endpoints);

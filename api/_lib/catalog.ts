@@ -2,7 +2,9 @@
 //   - item titles:  GET /v3/items { item_ids, features: ["name"], lang, get_total, pagination }
 //                   (the route refuses unknown keys; there is no GET /items/{id});
 //   - stock points: GET /v3/endpoints { fields: ["_id", "name", "classification"], type?, pagination };
-//   - stocks:       GET /v3/stocks { item_ids, endpoint_ids } (no pagination: asked by batches of items).
+//   - stocks:       GET /v3/stocks { item_ids, endpoint_ids } (no pagination: asked by batches of items);
+//   - rulesets:     GET /v3/rulesets, then GET /v3/rulesets/{id} { current_ruleset: true } for the rules of each one
+//                   (responses not described by the specification: read tolerantly).
 import { ready } from './db.js';
 import { HttpError, Tenant } from './http.js';
 import { call } from './onestock.js';
@@ -79,18 +81,21 @@ export async function itemNames(t: Tenant, ids: string[], lang: string): Promise
 const PAGE = 100;
 
 /** Stock points of the site; `type` keeps the stock points of that endpoint_type classification (e.g. warehouse). */
-export async function endpoints(t: Tenant, type?: string | null): Promise<{ id: string; name: string; types: string[] }[]> {
-  const out: { id: string; name: string; types: string[] }[] = [];
+export async function endpoints(t: Tenant, type?: string | null): Promise<{ id: string; name: string; classification: Record<string, string[]> }[]> {
+  const out: { id: string; name: string; classification: Record<string, string[]> }[] = [];
   for (let start = 0; start < 5000; start += PAGE) {
     const r = await call(t, '/endpoints', {
       fields: ['_id', 'name', 'classification'],
       ...(type ? { type } : {}),
       pagination: { limit: PAGE, start },
     });
-    const page = (r?.endpoints ?? []) as { id?: string; _id?: string; name?: string; classification?: { endpoint_type?: string[] } }[];
+    const page = (r?.endpoints ?? []) as { id?: string; _id?: string; name?: string; classification?: Record<string, unknown> }[];
     for (const e of page) {
       const id = String(e.id ?? e._id ?? '');
-      if (id) out.push({ id, name: e.name || id, types: e.classification?.endpoint_type ?? [] });
+      const classification = Object.fromEntries(
+        Object.entries(e.classification ?? {}).map(([k, v]) => [k, (Array.isArray(v) ? v : [v]).filter((x) => x !== null && x !== undefined).map(String)]),
+      );
+      if (id) out.push({ id, name: e.name || id, classification });
     }
     if (page.length < PAGE) break;
   }
@@ -145,4 +150,36 @@ export async function stocks(t: Tenant, skus: string[], eps: string[]): Promise<
   });
   if (error && !ok) throw new HttpError(502, `Stocks unavailable: ${error.message}`);
   return [...sum.values()];
+}
+
+/** Rules of a ruleset response, wherever OneStock puts them. */
+function rulesOf(x: any): any[] | undefined {
+  for (const c of [x?.ruleset?.rules, x?.rules, x?.current_ruleset?.rules, x?.current?.rules, x?.ruleset_version?.rules, x?.version?.rules])
+    if (Array.isArray(c)) return c;
+  return undefined;
+}
+
+/** Orchestration rulesets of the OMS with their rules (current version). */
+export async function rulesets(t: Tenant): Promise<{ id: string; name: string; rules: unknown[] }[]> {
+  const r = await call(t, '/rulesets', {});
+  const list = (Array.isArray(r) ? r : r?.rulesets ?? r?.items ?? []) as any[];
+  const out: { id: string; name: string; rules: unknown[] }[] = [];
+  await pool(list.slice(0, 50), async (x) => {
+    const id = String(x?.id ?? x?._id ?? x?.ruleset_id ?? '');
+    if (!id) return;
+    let rules = rulesOf(x);
+    let name = x?.name ?? x?.ruleset?.name;
+    if (!rules) {
+      try {
+        const d = await call(t, `/rulesets/${encodeURIComponent(id)}`, { current_ruleset: true });
+        const one = d?.ruleset ?? d;
+        rules = rulesOf(d) ?? rulesOf(one);
+        name ||= one?.name;
+      } catch {
+        /* ruleset shown without rules */
+      }
+    }
+    out.push({ id, name: String(name || id), rules: rules ?? [] });
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }

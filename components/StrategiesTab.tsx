@@ -1,7 +1,7 @@
 // Screen 1: wave orchestration strategies, with the number of orders each one would take now.
 // Buttons: manual orchestration, new strategy; per strategy: prepare a wave, edit, duplicate, delete, reorder.
 import React, { useMemo, useState } from 'react';
-import type { OrderSummary, Schedule, StockLevel, Strategy, WaveCriteria } from '../types';
+import type { OrderSummary, Schedule, Strategy, WaveCriteria } from '../types';
 import { buildSelection, selectionTotals } from '../services/selection';
 import { browserTimeZone, nextRun } from '../services/schedule';
 import { OsAlert, OsBadge, OsButton, OsIcon, OsLoading, OsSegmentedControl, OsSwitch, OsTag } from './os';
@@ -65,7 +65,6 @@ export const StrategiesTab: React.FC<{
   /** Loaded orders; null while loading or when they could not be loaded. */
   orders: OrderSummary[] | null;
   itemNames?: Record<string, string>;
-  stocks?: StockLevel[];
   mode: 'static' | 'dynamic';
   onSaveSchedule: (s: Strategy, schedule: Schedule | undefined) => void;
   onManual: () => void;
@@ -75,7 +74,7 @@ export const StrategiesTab: React.FC<{
   onDuplicate: (s: Strategy) => void;
   onDelete: (s: Strategy) => void;
   onReorder: (ids: string[]) => void;
-}> = ({ strategies, loading, orders, itemNames, stocks, mode, onSaveSchedule, onManual, onCreate, onPrepare, onEdit, onDuplicate, onDelete, onReorder }) => {
+}> = ({ strategies, loading, orders, itemNames, mode, onSaveSchedule, onManual, onCreate, onPrepare, onEdit, onDuplicate, onDelete, onReorder }) => {
   const [armed, setArmed] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -84,8 +83,8 @@ export const StrategiesTab: React.FC<{
   const counts = useMemo(() => {
     if (!orders) return null;
     const byId = new Map(orders.map((o) => [o.id, o]));
-    return new Map(strategies.map((s) => [s.id, selectionTotals(buildSelection(orders, s.criteria, { itemNames, stocks }).selection, byId)]));
-  }, [orders, strategies, itemNames, stocks]);
+    return new Map(strategies.map((s) => [s.id, selectionTotals(buildSelection(orders, s.criteria, { itemNames }).selection, byId)]));
+  }, [orders, strategies, itemNames]);
 
   const move = (id: string, targetIndex: number) => {
     setDragId(null);
