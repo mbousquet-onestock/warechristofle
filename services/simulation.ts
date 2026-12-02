@@ -2,7 +2,7 @@
 // order, following the allocation plan of the strategy (manual stock points or OMS ruleset). Without stock
 // criteria, the stock point already set on the line in OneStock is kept.
 // Pure code, shared by the browser (simulation screen) and the server (scheduled runs).
-import type { OrderLine, OrderSummary, Selection, StockLevel } from '../types.js';
+import type { OrderLine, OrderSummary, Selection, StockData } from '../types.js';
 import { Allocator, Coverage } from './allocation.js';
 import type { AllocationPlan } from './rulesets.js';
 
@@ -13,7 +13,7 @@ export interface SimulatedOrder {
   coverage: Coverage;
   /** Step (manual list or rule of the ruleset) that served the order. */
   step?: string;
-  lines: { line: OrderLine; endpointId: string | null; kept: boolean }[];
+  lines: { line: OrderLine; endpointId: string | null; kept: boolean; available?: number | null }[];
 }
 
 export interface Simulation {
@@ -26,7 +26,7 @@ export interface Simulation {
   partial: number;
 }
 
-export function simulate(selection: Selection, byId: Map<string, OrderSummary>, plan: AllocationPlan | null, stocks: StockLevel[]): Simulation {
+export function simulate(selection: Selection, byId: Map<string, OrderSummary>, plan: AllocationPlan | null, stocks: StockData): Simulation {
   const allocator = plan ? new Allocator(plan, stocks) : null;
   const orders: SimulatedOrder[] = [];
   selection.orderIds.forEach((id) => {
@@ -38,12 +38,12 @@ export function simulate(selection: Selection, byId: Map<string, OrderSummary>, 
       orders.push({ id, priority: orders.length + 1, order: o, coverage: 'full', lines: lines.map((line) => ({ line, endpointId: line.endpointId ?? null, kept: true })) });
       return;
     }
-    const a = allocator.propose(lines);
-    allocator.commit(a);
+    const a = allocator.propose(lines, id);
+    allocator.commit(a, id);
     const kept = new Set(a.kept.map((l) => l.id));
     orders.push({
       id, priority: orders.length + 1, order: o, coverage: a.coverage, step: a.step,
-      lines: lines.map((line) => ({ line, endpointId: a.endpoints[line.id], kept: kept.has(line.id) })),
+      lines: lines.map((line) => ({ line, endpointId: a.endpoints[line.id], kept: kept.has(line.id), available: a.available[line.id] })),
     });
   });
   const by = new Map<string, { orders: Set<string>; lines: number; units: number }>();

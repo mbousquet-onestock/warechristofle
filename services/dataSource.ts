@@ -2,7 +2,7 @@
 //  - static: sample orders generated in the browser, strategies and waves kept in the browser;
 //  - dynamic: OneStock API through the Vercel functions, settings, strategies and waves in the database.
 // VITE_DATA_MODE only sets the default mode of a site that has none saved.
-import type { Dataset, Endpoint, LaunchResult, NewWave, OrderLine, Ruleset, Settings, SettingsUpdate, StockLevel, Strategy, Wave } from '../types';
+import type { Dataset, Endpoint, LaunchResult, NewWave, OrderLine, Reservation, Ruleset, Settings, SettingsUpdate, StockData, StockLevel, Strategy, Wave } from '../types';
 import { api } from './api';
 import type { HostContext } from './context';
 import { LANG } from './i18n';
@@ -16,7 +16,8 @@ export interface DataSource {
   context: HostContext | null;
   loadDataset(): Promise<Dataset>;
   /** Stock levels of items at stock points. */
-  loadStocks(skus: string[], endpoints: string[]): Promise<StockLevel[]>;
+  /** Stock on hand and stock location reservations; `reservationsError` when the reservations could not be read. */
+  loadStocks(skus: string[], endpoints: string[]): Promise<StockData & { reservationsError?: string }>;
   getSettings(): Promise<Settings>;
   saveSettings(s: SettingsUpdate): Promise<void>;
   listStrategies(): Promise<Strategy[]>;
@@ -153,6 +154,10 @@ function sampleStocks(): StockLevel[] {
   ]);
 }
 
+/** Sample reservations held by orders that are not in the loaded statuses (they reduce the available stock). */
+const sampleReservations = (): Reservation[] =>
+  ITEMS.slice(0, 6).map(([sku], i) => ({ endpointId: i % 2 ? 'wh-yainville' : 'wh-paris', sku, orderId: `CHR-OTHER-${i}`, quantity: 2 }));
+
 const sampleStrategies = (): Strategy[] => [
   {
     id: 'ST-sample-express',
@@ -208,7 +213,8 @@ export const staticSource: DataSource = {
     };
   },
   async loadStocks(skus, endpoints) {
-    return sampleStocks().filter((x) => skus.includes(x.sku) && endpoints.includes(x.endpointId));
+    const keep = (x: { sku: string; endpointId: string }) => skus.includes(x.sku) && endpoints.includes(x.endpointId);
+    return { levels: sampleStocks().filter(keep), reservations: sampleReservations().filter(keep) };
   },
   async getSettings() {
     const s = store();
@@ -290,8 +296,11 @@ function dynamicSource(ctx: HostContext): DataSource {
         rulesets: rulesets.list, ...('error' in rulesets ? { rulesetsError: rulesets.error } : {}) };
     },
     async loadStocks(skus, endpoints) {
-      if (!skus.length || !endpoints.length) return [];
-      return (await api<{ stocks: StockLevel[] }>(ctx, 'stocks', { method: 'POST', body: { skus: skus.slice(0, 2000), endpoints: endpoints.slice(0, 50) } })).stocks;
+      if (!skus.length || !endpoints.length) return { levels: [], reservations: [] };
+      const r = await api<{ stocks: StockLevel[]; reservations: Reservation[]; reservationsError?: string }>(ctx, 'stocks', {
+        method: 'POST', body: { skus: skus.slice(0, 2000), endpoints: endpoints.slice(0, 50) },
+      });
+      return { levels: r.stocks, reservations: r.reservations ?? [], ...(r.reservationsError ? { reservationsError: r.reservationsError } : {}) };
     },
     getSettings: () => api<Settings>(ctx, 'config'),
     async saveSettings(u) {

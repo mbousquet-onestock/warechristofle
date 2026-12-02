@@ -7,7 +7,7 @@
 import { ready } from './_lib/db.js';
 import { handle, HttpError, json, Tenant } from './_lib/http.js';
 import { fetchOrderLines } from './_lib/orders.js';
-import { endpoints, itemNames, rulesets, stocks } from './_lib/catalog.js';
+import { endpoints, itemNames, reservations, rulesets, stocks } from './_lib/catalog.js';
 import { getConfig } from './_lib/db.js';
 import { launchWave } from './_lib/launch.js';
 import { buildSelection, groupOrders } from '../services/selection.js';
@@ -34,8 +34,9 @@ async function runStrategy(t: Tenant, s: Strategy) {
     plan = buildPlan(s.criteria.stock, eps, rs as never);
     if (plan.error) throw new Error(plan.error.text.replace(/\{(\w+)\}/g, (_, k) => String(plan!.error!.vars?.[k] ?? '')));
   }
-  const levels = plan ? await stocks(t, skus, planEndpoints(plan)) : [];
-  const sim = simulate(sel.selection, new Map(orders.map((o) => [o.id, o])), plan, levels);
+  const eps = plan ? planEndpoints(plan) : [];
+  const [levels, reserved] = plan ? await Promise.all([stocks(t, skus, eps), reservations(t, skus, eps)]) : [[], []];
+  const sim = simulate(sel.selection, new Map(orders.map((o) => [o.id, o])), plan, { levels, reservations: reserved });
   const waveOrders = waveOrdersOf(sim);
   if (!waveOrders.length) return { orders: 0 };
   const res = await launchWave(t, { strategyId: s.id, strategyName: s.name, scheduled: true, orders: waveOrders });

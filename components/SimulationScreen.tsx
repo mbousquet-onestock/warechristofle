@@ -15,7 +15,10 @@ export const SimulationScreen: React.FC<{
   stockSearch: boolean;
   stockError?: string | null;
   stockLoading?: boolean;
-}> = ({ sim, options, itemNames = {}, stockSearch, stockError, stockLoading }) => {
+  reservationsError?: string | null;
+  /** Removes orders from the wave (the simulation is computed again). */
+  onRemove: (orderIds: string[]) => void;
+}> = ({ sim, options, itemNames = {}, stockSearch, stockError, stockLoading, reservationsError, onRemove }) => {
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const epName = (id: string | null) => (id ? options.endpoints.find((e) => e.id === id)?.name ?? id : null);
@@ -27,6 +30,14 @@ export const SimulationScreen: React.FC<{
       )}
       {stockLoading && <OsAlert>{t('Reading the stocks…')}</OsAlert>}
       {stockError && <OsAlert color="red">{t('The stocks could not be read: {error}', { error: stockError })}</OsAlert>}
+      {stockSearch && reservationsError && (
+        <OsAlert color="orange">{t('The stock reservations could not be read: the stock on hand is used without deducting them. {error}', { error: reservationsError })}</OsAlert>
+      )}
+      {stockSearch && (
+        <p className="os-label-s t-secondary" style={{ margin: 0 }}>
+          {t('Available stock = stock on hand − stock reserved at the stock point for other orders − safety stock. Orders are served in priority order and each order served uses the stock.')}
+        </p>
+      )}
 
       <section className="os-card flush">
         <div className="os-card-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -77,6 +88,7 @@ export const SimulationScreen: React.FC<{
                 <th>{t('Rule')}</th>
                 <th className="r">{t('Lines sent')}</th>
                 <th className="r">{t('Units')}</th>
+                <th className="r" style={{ width: 60 }}>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -104,17 +116,22 @@ export const SimulationScreen: React.FC<{
                       <td className="t-secondary">{o.step ? (o.step === 'manual' ? t('Stock points entered') : o.step) : '—'}</td>
                       <td className="r">{kept.length < o.lines.length ? `${kept.length} / ${o.lines.length}` : kept.length}</td>
                       <td className="r">{kept.reduce((n, l) => n + l.line.quantity, 0)}</td>
+                      <td className="r">
+                        <OsButton kind="tertiary" color="red" round icon="trash" title={t('Remove from the wave')} aria-label={t('Remove {order} from the wave', { order: o.id })}
+                          onClick={() => onRemove([o.id])} />
+                      </td>
                     </tr>
                     {isOpen && (
                       <tr className="detail">
                         <td />
-                        <td colSpan={6}>
+                        <td colSpan={7}>
                           <table className="os-table">
                             <thead>
                               <tr>
                                 <th>{t('Item code')}</th>
                                 <th>{t('Item title')}</th>
                                 <th className="r">{t('Quantity')}</th>
+                                {stockSearch && <th className="r" title={t('Stock available for this order at the stock point, after the orders with a higher priority.')}>{t('Available stock')}</th>}
                                 <th>{t('Stock point')}</th>
                               </tr>
                             </thead>
@@ -124,6 +141,7 @@ export const SimulationScreen: React.FC<{
                                   <td className="os-label-m" title={t('Line {id}', { id: l.line.id })}>{l.line.sku}</td>
                                   <td>{itemNames[l.line.sku] ?? <span className="t-secondary">—</span>}</td>
                                   <td className="r">{l.line.quantity}</td>
+                                  {stockSearch && <td className="r">{l.available ?? '—'}</td>}
                                   <td>{l.kept ? epName(l.endpointId) ?? t('No stock point') : <span className="t-secondary">{t('Not enough stock')}</span>}</td>
                                 </tr>
                               ))}
@@ -135,7 +153,7 @@ export const SimulationScreen: React.FC<{
                   </React.Fragment>
                 );
               })}
-              {!sim.orders.length && <tr><td colSpan={7} className="os-empty">{t('The wave is empty: add orders or change the criteria.')}</td></tr>}
+              {!sim.orders.length && <tr><td colSpan={8} className="os-empty">{t('The wave is empty: add orders or change the criteria.')}</td></tr>}
             </tbody>
           </table>
         </div>

@@ -186,11 +186,25 @@ export interface RulesetRule {
   stock_constraints?: { types?: string[] };
 }
 
-/** Stock of an item at a stock point (available quantity). */
+/** Stock of an item at a stock point (quantity on hand, GET /stocks). */
 export interface StockLevel {
   endpointId: string;
   sku: string;
   quantity: number;
+}
+
+/** Stock reserved at a stock point for an order (GET /reserved_stocks, stock location reservations). */
+export interface Reservation {
+  endpointId: string;
+  sku: string;
+  orderId: string;
+  quantity: number;
+}
+
+/** Stock used by the simulation: available = quantity on hand − reservations of other orders. */
+export interface StockData {
+  levels: StockLevel[];
+  reservations: Reservation[];
 }
 
 /** Execution days (0 = Sunday … 6 = Saturday) and times (HH:MM) in a time zone. */

@@ -7,7 +7,7 @@ import { SelectionScreen } from './components/SelectionScreen';
 import { WavesTab } from './components/WavesTab';
 import { SimulationScreen } from './components/SimulationScreen';
 import { SettingsTab } from './components/SettingsTab';
-import type { Dataset, Schedule, Selection, StockLevel, Strategy, WaveOrder } from './types';
+import type { Dataset, Reservation, Schedule, Selection, StockData, StockLevel, Strategy, WaveOrder } from './types';
 import { HostContext, resolveHostContext, setManualContext } from './services/context';
 import { createDataSource, DataMode, DEFAULT_MODE, loadSavedMode } from './services/dataSource';
 import { buildSelection, emptyCriteria, groupOrders, options } from './services/selection';
@@ -80,10 +80,10 @@ const App: React.FC = () => {
   const opts = useMemo(() => (data ? options(data) : null), [data]);
 
   // ---------- stocks: read for the stock points used by the strategies and the strategy being prepared ----------
-  const [stockState, setStockState] = useState<{ levels: StockLevel[]; loaded: string[] }>({ levels: [], loaded: [] });
+  const [stockState, setStockState] = useState<{ levels: StockLevel[]; reservations: Reservation[]; loaded: string[]; reservationsError?: string }>({ levels: [], reservations: [], loaded: [] });
   const [stockError, setStockError] = useState<string | null>(null);
   const [stockLoading, setStockLoading] = useState(false);
-  useEffect(() => setStockState({ levels: [], loaded: [] }), [data]);
+  useEffect(() => setStockState({ levels: [], reservations: [], loaded: [] }), [data]);
 
   // ---------- strategies ----------
   const [strategies, setStrategies] = useState<Strategy[]>([]);
@@ -173,10 +173,15 @@ const App: React.FC = () => {
     source
       .loadStocks([...new Set(data.lines.map((l) => l.sku))], missing)
       .then(
-        (levels) => {
+        (r) => {
           if (!alive) return;
           setStockError(null);
-          setStockState((cur) => ({ levels: [...cur.levels.filter((x) => !missing.includes(x.endpointId)), ...levels], loaded: [...cur.loaded, ...missing] }));
+          setStockState((cur) => ({
+            levels: [...cur.levels.filter((x) => !missing.includes(x.endpointId)), ...r.levels],
+            reservations: [...cur.reservations.filter((x) => !missing.includes(x.endpointId)), ...r.reservations],
+            loaded: [...cur.loaded, ...missing],
+            reservationsError: r.reservationsError ?? cur.reservationsError,
+          }));
         },
         (e: Error) => {
           if (!alive) return;
@@ -191,7 +196,7 @@ const App: React.FC = () => {
       setStockLoading(false);
     };
   }, [source, data, neededKey, stockState.loaded]);
-  const stocks = stockState.levels;
+  const stocks: StockData = useMemo(() => ({ levels: stockState.levels, reservations: stockState.reservations }), [stockState]);
   const [launching, setLaunching] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -343,7 +348,13 @@ const App: React.FC = () => {
                 orders={orders!} options={opts!} itemNames={data!.itemNames} rulesets={data!.rulesets ?? []} rulesetsError={data!.rulesetsError} stockError={stockError} />
             ) : flow.step === 'simulation' ? (
               <SimulationScreen sim={sim!} options={opts!} itemNames={data!.itemNames} stockSearch={!!flow.strategy.criteria.stock}
-                stockError={flow.strategy.criteria.stock ? stockError : null} stockLoading={stockLoading} />
+                stockError={flow.strategy.criteria.stock ? stockError : null} stockLoading={stockLoading}
+                reservationsError={stockState.reservationsError}
+                onRemove={(ids) => {
+                  const lineIds = { ...flow.selection!.lineIds };
+                  ids.forEach((id) => delete lineIds[id]);
+                  setFlow({ ...flow, selection: { orderIds: flow.selection!.orderIds.filter((x) => !ids.includes(x)), lineIds } });
+                }} />
             ) : (
               <SelectionScreen selection={flow.selection!} onChange={(selection) => setFlow({ ...flow, selection })}
                 orders={orders!} criteria={flow.strategy.criteria} options={opts!} itemNames={data!.itemNames}

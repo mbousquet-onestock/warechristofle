@@ -3,6 +3,8 @@
 //                   (the route refuses unknown keys; there is no GET /items/{id});
 //   - stock points: GET /v3/endpoints { fields: ["_id", "name", "classification"], type?, pagination };
 //   - stocks:       GET /v3/stocks { item_ids, endpoint_ids } (no pagination: asked by batches of items);
+//   - reservations: GET /v3/reserved_stocks { filter: { item_ids, endpoint_ids, global: false }, pagination }
+//                   (stock location reservations: available stock = stock on hand − reservations);
 //   - rulesets:     GET /v3/rulesets, then GET /v3/rulesets/{id} { current_ruleset: true } for the rules of each one
 //                   (responses not described by the specification: read tolerantly).
 import { ready } from './db.js';
@@ -182,4 +184,26 @@ export async function rulesets(t: Tenant): Promise<{ id: string; name: string; r
     out.push({ id, name: String(name || id), rules: rules ?? [] });
   });
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Stock location reservations of items at stock points (global: false), by batches of items. */
+export async function reservations(t: Tenant, skus: string[], eps: string[]): Promise<{ endpointId: string; sku: string; orderId: string; quantity: number }[]> {
+  if (!skus.length || !eps.length) return [];
+  const out: { endpointId: string; sku: string; orderId: string; quantity: number }[] = [];
+  const batches: string[][] = [];
+  for (let i = 0; i < skus.length; i += STOCK_BATCH) batches.push(skus.slice(i, i + STOCK_BATCH));
+  await pool(batches, async (batch) => {
+    for (let start = 0; start < 20_000; start += PAGE) {
+      const r = await call(t, '/reserved_stocks', { filter: { item_ids: batch, endpoint_ids: eps, global: false }, pagination: { limit: PAGE, start } });
+      const page = (r?.reserved_stocks ?? []) as any[];
+      for (const x of page) {
+        if (x.global || x.purchase_order_number) continue;
+        const endpointId = String(x.endpoint_id ?? '');
+        const sku = String(x.item_id ?? '');
+        if (endpointId && sku && eps.includes(endpointId)) out.push({ endpointId, sku, orderId: String(x.order_id ?? ''), quantity: Number(x.quantity) || 0 });
+      }
+      if (page.length < PAGE) break;
+    }
+  });
+  return out;
 }
