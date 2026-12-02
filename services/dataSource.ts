@@ -2,7 +2,7 @@
 //  - static: sample orders generated in the browser, strategies and waves kept in the browser;
 //  - dynamic: OneStock API through the Vercel functions, settings, strategies and waves in the database.
 // VITE_DATA_MODE only sets the default mode of a site that has none saved.
-import type { Dataset, LaunchResult, NewWave, OrderLine, Settings, SettingsUpdate, Strategy, Wave } from '../types';
+import type { Dataset, LaunchResult, NewWave, OrderLine, Settings, SettingsUpdate, StockLevel, Strategy, Wave } from '../types';
 import { api } from './api';
 import type { HostContext } from './context';
 import { LANG } from './i18n';
@@ -15,6 +15,8 @@ export interface DataSource {
   mode: DataMode;
   context: HostContext | null;
   loadDataset(): Promise<Dataset>;
+  /** Stock levels of items at stock points. */
+  loadStocks(skus: string[], endpoints: string[]): Promise<StockLevel[]>;
   getSettings(): Promise<Settings>;
   saveSettings(s: SettingsUpdate): Promise<void>;
   listStrategies(): Promise<Strategy[]>;
@@ -110,6 +112,7 @@ function sampleLines(): OrderLine[] {
         endpointId: (i + j) % 4 === 0 ? 'wh-yainville' : 'wh-paris',
         country,
         carrier,
+        promisedDate: new Date(new Date(date).getTime() + (carrier === 'dhl_express' || carrier === 'chronopost' ? 1 : 3 + (i % 3)) * 86_400_000).toISOString().slice(0, 10),
         info: {
           order: { gift_wrapping: i % 4 === 0 ? 'yes' : 'no', engraving: (i + j) % 9 === 0, vip: i % 6 === 0 },
           customer: { loyalty: ['gold', 'silver', 'none'][i % 3] },
@@ -121,6 +124,21 @@ function sampleLines(): OrderLine[] {
     }
   }
   return lines;
+}
+
+const ENDPOINTS = [
+  { id: 'wh-paris', name: 'Entrepôt Paris Nord' },
+  { id: 'wh-yainville', name: 'Manufacture Yainville' },
+  { id: 'store-royale', name: 'Boutique Paris Royale' },
+];
+
+/** Sample stock: stable per item and stock point, some items out of stock in Paris. */
+function sampleStocks(): StockLevel[] {
+  return ITEMS.flatMap(([sku], i) => [
+    { endpointId: 'wh-paris', sku, quantity: i % 4 === 1 ? 0 : 3 + ((i * 7) % 9) },
+    { endpointId: 'wh-yainville', sku, quantity: 10 + ((i * 5) % 30) },
+    { endpointId: 'store-royale', sku, quantity: i % 3 },
+  ]);
 }
 
 const sampleStrategies = (): Strategy[] => [
@@ -165,6 +183,7 @@ export const staticSource: DataSource = {
         .map((l) => ({ ...l, status: s.lineStatusChanges?.[l.id] ?? l.status }))
         .filter((l) => statuses.includes(l.status)),
       itemNames: names,
+      endpoints: ENDPOINTS,
       statusOptions: statuses,
       salesChannels: [
         { id: 'ecom-fr', name: 'E-commerce France' },
@@ -173,6 +192,9 @@ export const staticSource: DataSource = {
         { id: 'b2b', name: 'B2B / Hôtellerie' },
       ],
     };
+  },
+  async loadStocks(skus, endpoints) {
+    return sampleStocks().filter((x) => skus.includes(x.sku) && endpoints.includes(x.endpointId));
   },
   async getSettings() {
     const s = store();
@@ -235,18 +257,24 @@ function dynamicSource(ctx: HostContext): DataSource {
     mode: 'dynamic',
     context: ctx,
     async loadDataset() {
-      const [orders, settings, salesChannels] = await Promise.all([
+      const [orders, settings, salesChannels, endpoints] = await Promise.all([
         api<{ lines: OrderLine[]; truncated: boolean }>(ctx, 'orders'),
         api<Settings>(ctx, 'config'),
         // Optional: without it, the channels found in the orders are offered.
         api<{ salesChannels: { id: string; name: string }[] }>(ctx, 'sales-channels').then((r) => r.salesChannels, () => []),
+        // Optional: without it, the stock points found on the lines are offered.
+        api<{ endpoints: { id: string; name: string }[] }>(ctx, 'endpoints').then((r) => r.endpoints, () => []),
       ]);
       // Item titles: optional, the SKU is shown alone when they cannot be read.
       const ids = [...new Set(orders.lines.map((l) => l.sku))];
       const itemNames = ids.length
         ? await api<{ names: Record<string, string> }>(ctx, 'items', { method: 'POST', body: { ids: ids.slice(0, 2000), lang: LANG } }).then((r) => r.names, () => ({}))
         : {};
-      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames };
+      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames, endpoints };
+    },
+    async loadStocks(skus, endpoints) {
+      if (!skus.length || !endpoints.length) return [];
+      return (await api<{ stocks: StockLevel[] }>(ctx, 'stocks', { method: 'POST', body: { skus: skus.slice(0, 2000), endpoints: endpoints.slice(0, 50) } })).stocks;
     },
     getSettings: () => api<Settings>(ctx, 'config'),
     async saveSettings(u) {

@@ -1,9 +1,10 @@
 // Wave selection: groups the loaded order lines by order, keeps the orders that meet the criteria of a
 // strategy (order conditions, OR groups, line conditions), sorts them by priority and applies the wave limits.
+import { Allocator } from './allocation.js';
 import type {
   Dataset, InfoCondition, InfoSource, InfoValue, LineConditions, OrderConditions, OrderDateFilter, OrderLine, OrderSummary,
-  Range, Selection, SortRule, WaveCriteria,
-} from '../types';
+  Range, Selection, SortRule, StockLevel, WaveCriteria,
+} from '../types.js';
 
 const DAY = 86_400_000;
 
@@ -80,7 +81,7 @@ export function groupOrders(lines: OrderLine[]): OrderSummary[] {
   for (const l of lines) {
     let o = map.get(l.orderId);
     if (!o) {
-      o = { id: l.orderId, date: l.date, channel: l.channel, orderTypes: l.orderTypes ?? [], customer: l.customer, country: l.country, carrier: l.carrier, lines: [], units: 0 };
+      o = { id: l.orderId, date: l.date, channel: l.channel, orderTypes: l.orderTypes ?? [], customer: l.customer, country: l.country, carrier: l.carrier, promisedDate: l.promisedDate, lines: [], units: 0 };
       map.set(l.orderId, o);
     }
     o.lines.push(l);
@@ -151,6 +152,7 @@ export function candidateLines(criteria: WaveCriteria, itemNames: Record<string,
 function sortValue(o: OrderSummary, r: SortRule): string | number | undefined {
   switch (r.field) {
     case 'date': return orderTime(o.date);
+    case 'promisedDate': return orderTime(o.promisedDate);
     case 'lineCount': return o.lines.length;
     case 'unitCount': return o.units;
     case 'channel': return o.channel;
@@ -192,15 +194,26 @@ export function comparator(rules: SortRule[]): (a: OrderSummary, b: OrderSummary
 
 export interface SelectionResult {
   selection: Selection;
-  /** Orders meeting the criteria, before the wave limits. */
+  /** Orders meeting the criteria, before the stock search and the wave limits. */
   matched: number;
+  /** Orders left out because the stock search could not serve them. */
+  uncovered: number;
   /** Orders left out by the maximum number of orders or units. */
   overLimit: number;
+  /** Stock point of each line of the wave (stock search only). */
+  endpoints: Record<string, string | null>;
 }
 
-/** Orders of a wave for criteria: matching orders, sorted by priority, within the wave limits. */
-export function buildSelection(orders: OrderSummary[], criteria: WaveCriteria, itemNames?: Record<string, string>): SelectionResult {
-  const pick = candidateLines(criteria, itemNames);
+/**
+ * Orders of a wave for criteria: matching orders, sorted by priority, served by the stock search (when set)
+ * in priority order, within the wave limits.
+ */
+export function buildSelection(
+  orders: OrderSummary[],
+  criteria: WaveCriteria,
+  ctx: { itemNames?: Record<string, string>; stocks?: StockLevel[] } = {},
+): SelectionResult {
+  const pick = candidateLines(criteria, ctx.itemNames);
   const matched: { o: OrderSummary; lines: OrderLine[] }[] = [];
   for (const o of orders) {
     const lines = pick(o);
@@ -208,18 +221,38 @@ export function buildSelection(orders: OrderSummary[], criteria: WaveCriteria, i
   }
   const cmp = comparator(criteria.sort);
   matched.sort((x, y) => cmp(x.o, y.o));
+  const allocator = criteria.stock ? new Allocator(criteria.stock, ctx.stocks ?? []) : null;
   const orderIds: string[] = [];
   const lineIds: Record<string, string[]> = {};
+  const endpoints: Record<string, string | null> = {};
   let units = 0;
+  let uncovered = 0;
+  let overLimit = 0;
   for (const m of matched) {
-    if (criteria.maxOrders && orderIds.length >= criteria.maxOrders) break;
-    const u = m.lines.reduce((n, l) => n + l.quantity, 0);
-    if (criteria.maxUnits && units + u > criteria.maxUnits) continue;
+    if (criteria.maxOrders && orderIds.length >= criteria.maxOrders) {
+      overLimit++;
+      continue;
+    }
+    const a = allocator?.propose(m.lines);
+    const lines = a ? a.kept : m.lines;
+    if (!lines.length) {
+      uncovered++;
+      continue;
+    }
+    const u = lines.reduce((n, l) => n + l.quantity, 0);
+    if (criteria.maxUnits && units + u > criteria.maxUnits) {
+      overLimit++;
+      continue;
+    }
+    if (a) {
+      allocator!.commit(a);
+      Object.assign(endpoints, a.endpoints);
+    }
     units += u;
     orderIds.push(m.o.id);
-    lineIds[m.o.id] = m.lines.map((l) => l.id);
+    lineIds[m.o.id] = lines.map((l) => l.id);
   }
-  return { selection: { orderIds, lineIds }, matched: matched.length, overLimit: matched.length - orderIds.length };
+  return { selection: { orderIds, lineIds }, matched: matched.length, uncovered, overLimit, endpoints };
 }
 
 /** Totals of a selection. */
@@ -246,7 +279,11 @@ export function options(data: Dataset) {
     orderTypes: uniq(data.lines.flatMap((l) => l.orderTypes ?? [])),
     countries: uniq(data.lines.map((l) => l.country)),
     carriers: uniq(data.lines.map((l) => l.carrier)),
-    endpoints: uniq(data.lines.map((l) => l.endpointId)),
+    /** Stock points of the site, plus stock points found on the lines. */
+    endpoints: [
+      ...(data.endpoints ?? []),
+      ...uniq(data.lines.map((l) => l.endpointId)).filter((id) => !(data.endpoints ?? []).some((e) => e.id === id)).map((id) => ({ id, name: id })),
+    ],
     info: infoCatalog(data.lines),
   };
 }

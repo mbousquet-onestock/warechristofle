@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import type { OrderSummary, Selection, WaveCriteria } from '../types';
 import type { Options } from '../services/selection';
 import { candidateLines, selectionTotals } from '../services/selection';
-import { fmtOrderDate } from './CriteriaScreen';
+import { fmtDay, fmtOrderDate } from './CriteriaScreen';
 import { OsBadge, OsButton, OsCheckbox, OsIcon } from './os';
 import { num, t } from '../services/i18n';
 
@@ -164,7 +164,7 @@ export const SelectionScreen: React.FC<{
                 <th>{t('Date')}</th>
                 <th>{t('Sales channel')}</th>
                 <th>{t('Customer')}</th>
-                <th>{t('Carrier')}</th>
+                <th>{t('Promised delivery')}</th>
                 <th className="r">{t('Lines')}</th>
                 <th className="r">{t('Units')}</th>
                 <th className="r">{t('Actions')}</th>
@@ -213,7 +213,7 @@ export const SelectionScreen: React.FC<{
                       <td>{fmtOrderDate(o.date)}</td>
                       <td>{channelName(o.channel)}</td>
                       <td>{o.customer ?? '—'}</td>
-                      <td>{o.carrier ?? '—'}</td>
+                      <td>{fmtDay(o.promisedDate)}</td>
                       <td className="r">{kept.length < o.lines.length ? `${kept.length} / ${o.lines.length}` : kept.length}</td>
                       <td className="r">{kept.reduce((n, l) => n + l.quantity, 0)}</td>
                       <td className="r" style={{ whiteSpace: 'nowrap' }}>

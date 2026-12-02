@@ -1,13 +1,14 @@
 // Screen 2: criteria of a strategy (or of a manual orchestration): order conditions with OR groups, order line
 // conditions, priority rules and wave limits, with a live preview of the orders selected.
 import React, { useMemo } from 'react';
-import type { InfoSource, OrderConditions, OrderSummary, SortField, SortRule, WaveCriteria } from '../types';
+import type { InfoSource, OrderConditions, OrderSummary, SortField, SortRule, StockLevel, WaveCriteria } from '../types';
 import type { Options } from '../services/selection';
 import { buildSelection, orderTime, selectionTotals } from '../services/selection';
 import { ConditionDef, ConditionGroup } from './Conditions';
 import { INFO_SOURCES } from './InfoConditionEditor';
+import { StockSection } from './StockSection';
 import { OsBadge, OsButton, OsField, OsIcon, OsSwitch, OsTag } from './os';
-import { dateTime, num, t } from '../services/i18n';
+import { date, dateTime, num, t } from '../services/i18n';
 
 const Section: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
   <section className="os-card os-col" style={{ gap: 8, padding: '12px 16px' }}>
@@ -21,6 +22,7 @@ const Section: React.FC<{ title: string; hint?: string; children: React.ReactNod
 
 const SORT_FIELDS: { value: SortField; label: string; categorical?: boolean }[] = [
   { value: 'date', label: 'Order creation date' },
+  { value: 'promisedDate', label: 'Delivery date promised to the customer' },
   { value: 'channel', label: 'Sales channel', categorical: true },
   { value: 'orderType', label: 'Order type', categorical: true },
   { value: 'carrier', label: 'Carrier', categorical: true },
@@ -29,6 +31,12 @@ const SORT_FIELDS: { value: SortField; label: string; categorical?: boolean }[] 
   { value: 'unitCount', label: 'Number of units' },
   { value: 'info', label: 'Information field' },
 ];
+
+/** Delivery date promised to the customer (day only). */
+export const fmtDay = (d: OrderSummary['promisedDate']) => {
+  const ms = orderTime(d);
+  return ms === undefined ? '—' : date(new Date(ms));
+};
 
 export const fmtOrderDate = (d: OrderSummary['date']) => {
   const ms = orderTime(d);
@@ -53,7 +61,7 @@ export function orderDefs(o: Options): ConditionDef[] {
 export function lineDefs(o: Options): ConditionDef[] {
   return [
     { key: 'itemQuery', label: t('Item'), kind: 'text', placeholder: t('SKU or name') },
-    { key: 'endpoints', label: t('Stock point'), kind: 'list', options: o.endpoints.map((v) => ({ id: v, name: v })), empty: t('No stock point in the loaded lines') },
+    { key: 'endpoints', label: t('Stock point'), kind: 'list', options: o.endpoints, empty: t('No stock point in the loaded lines') },
     { key: 'quantity', label: t('Line quantity'), kind: 'range', unit: t('unit(s)') },
   ];
 }
@@ -104,10 +112,10 @@ const SortEditor: React.FC<{ rules: SortRule[]; onChange: (r: SortRule[]) => voi
                 ) : (
                   <div className="os-seg" role="group">
                     <button type="button" className={r.direction === 'asc' ? 'on' : ''} onClick={() => set(i, { ...r, direction: 'asc' })}>
-                      {r.field === 'date' ? t('Oldest first') : t('Smallest first')}
+                      {r.field === 'date' ? t('Oldest first') : r.field === 'promisedDate' ? t('Earliest first') : t('Smallest first')}
                     </button>
                     <button type="button" className={r.direction === 'desc' ? 'on' : ''} onClick={() => set(i, { ...r, direction: 'desc' })}>
-                      {r.field === 'date' ? t('Newest first') : t('Largest first')}
+                      {r.field === 'date' ? t('Newest first') : r.field === 'promisedDate' ? t('Latest first') : t('Largest first')}
                     </button>
                   </div>
                 )}
@@ -161,8 +169,10 @@ export const CriteriaScreen: React.FC<{
   orders: OrderSummary[];
   options: Options;
   itemNames?: Record<string, string>;
-}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames }) => {
-  const result = useMemo(() => buildSelection(orders, criteria, itemNames), [orders, criteria, itemNames]);
+  stocks?: StockLevel[];
+  stockError?: string | null;
+}> = ({ manual, name, description, onNameChange, onDescriptionChange, criteria, onChange, orders, options, itemNames, stocks, stockError }) => {
+  const result = useMemo(() => buildSelection(orders, criteria, { itemNames, stocks }), [orders, criteria, itemNames, stocks]);
   const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const totals = selectionTotals(result.selection, byId);
   const oDefs = orderDefs(options);
@@ -212,6 +222,10 @@ export const CriteriaScreen: React.FC<{
         </div>
       </Section>
 
+      <Section title={t('Stock search')} hint={t('Stock points that prepare the orders of the wave and how they are chosen.')}>
+        <StockSection value={criteria.stock} onChange={(stock) => onChange({ ...criteria, stock })} endpoints={options.endpoints} stockError={stockError} />
+      </Section>
+
       <Section title={t('Priority')} hint={t('Order of the orders in the wave: priority 1 is prepared first. It can be changed order by order on the next screen.')}>
         <SortEditor rules={criteria.sort} onChange={(sort) => onChange({ ...criteria, sort })} options={options} />
       </Section>
@@ -237,6 +251,11 @@ export const CriteriaScreen: React.FC<{
             <div className="os-kpi"><span className="l">{t('Units')}</span><span className="v">{num(totals.units)}</span></div>
           </div>
         </div>
+        {result.uncovered > 0 && (
+          <p className="os-label-s t-secondary" style={{ margin: 0, padding: '0 16px 4px' }}>
+            {t('{count} matching order(s) left out: not enough stock.', { count: result.uncovered })}
+          </p>
+        )}
         {result.overLimit > 0 && (
           <p className="os-label-s t-secondary" style={{ margin: 0, padding: '0 16px 8px' }}>
             {t('{count} matching order(s) left out by the wave size.', { count: result.overLimit })}
@@ -250,7 +269,7 @@ export const CriteriaScreen: React.FC<{
                 <th>{t('Order')}</th>
                 <th>{t('Date')}</th>
                 <th>{t('Sales channel')}</th>
-                <th>{t('Carrier')}</th>
+                <th>{t('Promised delivery')}</th>
                 <th className="r">{t('Lines')}</th>
                 <th className="r">{t('Units')}</th>
               </tr>
@@ -266,7 +285,7 @@ export const CriteriaScreen: React.FC<{
                     <td className="os-label-m">{id}</td>
                     <td>{fmtOrderDate(o.date)}</td>
                     <td>{options.channels.find((c) => c.id === o.channel)?.name ?? o.channel ?? '—'}</td>
-                    <td>{o.carrier ?? '—'}</td>
+                    <td>{fmtDay(o.promisedDate)}</td>
                     <td className="r">{lines.length}</td>
                     <td className="r">{lines.reduce((n, l) => n + l.quantity, 0)}</td>
                   </tr>

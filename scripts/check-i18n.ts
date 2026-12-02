@@ -9,7 +9,7 @@ const keys = new Set<string>();
 const re = /\bt\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g;
 for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(re)) keys.add(eval(m[1]));
 // Texts translated where they are rendered (t(variable)).
-const dynamic = ['Order creation date', 'Sales channel', 'Order type', 'Carrier', 'Destination country', 'Number of lines', 'Number of units', 'Information field',
+const dynamic = ['Order creation date', 'Delivery date promised to the customer', 'Sales channel', 'Order type', 'Carrier', 'Destination country', 'Number of lines', 'Number of units', 'Information field',
   'Order information', 'Customer information', 'Order item information', 'Destination information', 'Carrier information',
   'in', 'not in', 'contains', 'is filled in', 'is empty', 'is', 'is not', '=', '≠', '>', '≥', '<', '≤',
   'Today', 'Yesterday', 'Last 7 days', 'D-7 to D-1', 'D-30 to D-1', 'Static', 'Dynamic',

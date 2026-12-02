@@ -35,6 +35,8 @@ export interface OrderLine {
   country?: string;
   /** Carrier of the delivery promise. */
   carrier?: string;
+  /** Delivery date announced to the customer: Unix timestamp (s or ms) or ISO date. */
+  promisedDate?: number | string | null;
   info?: Partial<Record<InfoSource, Record<string, InfoValue>>>;
 }
 
@@ -47,6 +49,7 @@ export interface OrderSummary {
   customer?: string;
   country?: string;
   carrier?: string;
+  promisedDate?: number | string | null;
   lines: OrderLine[];
   units: number;
 }
@@ -94,7 +97,7 @@ export interface LineConditions {
 }
 
 /** Sort key giving the priority of the orders in the wave. */
-export type SortField = 'date' | 'channel' | 'orderType' | 'lineCount' | 'unitCount' | 'country' | 'carrier' | 'info';
+export type SortField = 'date' | 'promisedDate' | 'channel' | 'orderType' | 'lineCount' | 'unitCount' | 'country' | 'carrier' | 'info';
 export interface SortRule {
   id: string;
   field: SortField;
@@ -120,6 +123,45 @@ export interface WaveCriteria {
   /** Maximum number of units in a wave; undefined = no limit. */
   maxUnits?: number;
   sort: SortRule[];
+  /** Stock search: stock points that can prepare the orders and how they are chosen; undefined = no stock check. */
+  stock?: StockCriteria;
+}
+
+/**
+ * Stock search of a strategy.
+ * single: one stock point prepares the whole wave.
+ * multiple: several stock points, in priority order, with an orchestration rule:
+ *   complete: each order is prepared by the first stock point (by priority) that has all its lines (no split);
+ *   split: same, and when no stock point has the whole order, each line goes to the first stock point (by priority)
+ *          that has it, up to `maxSplits` stock points per order.
+ * Orders are served in priority order and consume the stock, so the first orders are served first.
+ */
+export interface StockCriteria {
+  mode: 'single' | 'multiple';
+  /** Stock points in priority order (single: the first one only). */
+  endpoints: string[];
+  rule: 'complete' | 'split';
+  /** split: maximum number of stock points per order; undefined = no limit. */
+  maxSplits?: number;
+  /** Order that cannot be fully served: left out of the wave, or kept with the lines that can be served. */
+  uncovered: 'exclude' | 'partial';
+  /** Units kept at each stock point for each item, not given to the wave. */
+  safetyStock?: number;
+}
+
+/** Stock of an item at a stock point (available quantity). */
+export interface StockLevel {
+  endpointId: string;
+  sku: string;
+  quantity: number;
+}
+
+/** Execution days (0 = Sunday … 6 = Saturday) and times (HH:MM) in a time zone. */
+export interface Schedule {
+  enabled: boolean;
+  days: number[];
+  times: string[];
+  timezone: string;
 }
 
 export interface Strategy {
@@ -132,6 +174,10 @@ export interface Strategy {
   /** Figures of the last wave launched. */
   lastWave?: { orders: number; lines: number; units: number };
   createdAt?: string;
+  /** Automatic runs: the wave is built and launched without review at these days and times (dynamic version). */
+  schedule?: Schedule;
+  /** Result of the last automatic run. */
+  lastScheduledRun?: { at: string; waveId?: string; orders?: number; error?: string };
 }
 
 /** Orders kept for the wave, in priority order (index 0 = priority 1). */
@@ -148,6 +194,8 @@ export interface WaveLine {
   name?: string;
   quantity: number;
   status: string;
+  /** Stock point chosen by the stock search. */
+  endpointId?: string;
 }
 
 export interface WaveOrder {
@@ -162,12 +210,14 @@ export interface Wave {
   strategyId?: string | null;
   strategyName: string;
   manual?: boolean;
+  /** Launched by the schedule of the strategy, without review. */
+  scheduled?: boolean;
   orders: WaveOrder[];
   /** Result of the order line status change; null when no status after launch is set. */
   statusUpdate: { target: string; updated: number; failed: { lineId: string; orderId: string; error: string }[] } | null;
 }
 
-export type NewWave = Pick<Wave, 'strategyId' | 'strategyName' | 'manual' | 'orders'>;
+export type NewWave = Pick<Wave, 'strategyId' | 'strategyName' | 'manual' | 'scheduled' | 'orders'>;
 export type LaunchResult = { wave: Wave; target: string; updated: number; failed: number };
 
 export interface Dataset {
@@ -178,6 +228,8 @@ export interface Dataset {
   statusOptions: string[];
   /** Sales channels of the site (OneStock GET /sales_channels); empty when unavailable. */
   salesChannels?: { id: string; name: string }[];
+  /** Stock points of the site (OneStock GET /endpoints). */
+  endpoints?: { id: string; name: string }[];
   truncated?: boolean;
 }
 

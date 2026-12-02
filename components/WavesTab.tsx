@@ -5,7 +5,8 @@ import type { DataSource } from '../services/dataSource';
 import { OsAlert, OsBadge, OsButton, OsIcon, OsLoading } from './os';
 import { dateTime, num, t } from '../services/i18n';
 
-export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> = ({ source, notice }) => {
+export const WavesTab: React.FC<{ source: DataSource; notice: string | null; endpoints?: { id: string; name: string }[] }> = ({ source, notice, endpoints = [] }) => {
+  const epName = (id?: string) => (id ? endpoints.find((e) => e.id === id)?.name ?? id : '—');
   const [waves, setWaves] = useState<Wave[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> =
                           </button>
                         </td>
                         <td>{dateTime(new Date(w.createdAt))}</td>
-                        <td>{w.manual ? <OsBadge text={t('Manual')} color="purple" /> : w.strategyName}</td>
+                        <td>{w.manual ? <OsBadge text={t('Manual')} color="purple" /> : <>{w.strategyName}{w.scheduled && <> <OsBadge text={t('Automatic')} color="blue" icon="time" /></>}</>}</td>
                         <td className="r">{num(w.orders.length)}</td>
                         <td className="r">{num(lines.length)}</td>
                         <td className="r">{num(lines.reduce((n, l) => n + l.quantity, 0))}</td>
@@ -83,6 +84,7 @@ export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> =
                                   <th>{t('Item code')}</th>
                                   <th>{t('Item title')}</th>
                                   <th className="r">{t('Quantity')}</th>
+                                  <th>{t('Stock point')}</th>
                                   <th>{t('Result')}</th>
                                 </tr>
                               </thead>
@@ -95,6 +97,7 @@ export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> =
                                       <td className="os-label-m" title={t('Line {id}', { id: l.id })}>{l.sku}</td>
                                       <td>{l.name ?? <span className="t-secondary">—</span>}</td>
                                       <td className="r">{l.quantity}</td>
+                                      <td>{epName(l.endpointId)}</td>
                                       <td>{failed.has(l.id) ? <span style={{ color: 'var(--text-error, #c62828)' }}>{failed.get(l.id)}</span> : w.statusUpdate ? t('OK') : '—'}</td>
                                     </tr>
                                   )),

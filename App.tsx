@@ -5,11 +5,14 @@ import { StrategiesTab } from './components/StrategiesTab';
 import { CriteriaScreen } from './components/CriteriaScreen';
 import { SelectionScreen } from './components/SelectionScreen';
 import { WavesTab } from './components/WavesTab';
+import { SimulationScreen } from './components/SimulationScreen';
 import { SettingsTab } from './components/SettingsTab';
-import type { Dataset, Selection, Strategy, WaveOrder } from './types';
+import type { Dataset, Schedule, Selection, StockLevel, Strategy, WaveOrder } from './types';
 import { HostContext, resolveHostContext, setManualContext } from './services/context';
 import { createDataSource, DataMode, DEFAULT_MODE, loadSavedMode } from './services/dataSource';
-import { buildSelection, emptyCriteria, groupOrders, options, selectionTotals } from './services/selection';
+import { buildSelection, emptyCriteria, groupOrders, options } from './services/selection';
+import { stockEndpoints } from './services/allocation';
+import { simulate } from './services/simulation';
 import { date, t } from './services/i18n';
 
 type Tab = 'strategies' | 'waves' | 'settings';
@@ -19,7 +22,7 @@ type Flow = {
   manual: boolean;
   /** Whether the strategy is already saved (edit) or new. */
   saved: boolean;
-  step: 'criteria' | 'selection';
+  step: 'criteria' | 'selection' | 'simulation';
   strategy: Strategy;
   selection: Selection | null;
   /** Criteria the selection was built from, to rebuild it when they change. */
@@ -75,6 +78,12 @@ const App: React.FC = () => {
   }, [source, dataVersion]);
   const orders = useMemo(() => (data ? groupOrders(data.lines) : null), [data]);
   const opts = useMemo(() => (data ? options(data) : null), [data]);
+
+  // ---------- stocks: read for the stock points used by the strategies and the strategy being prepared ----------
+  const [stockState, setStockState] = useState<{ levels: StockLevel[]; loaded: string[] }>({ levels: [], loaded: [] });
+  const [stockError, setStockError] = useState<string | null>(null);
+  const [stockLoading, setStockLoading] = useState(false);
+  useEffect(() => setStockState({ levels: [], loaded: [] }), [data]);
 
   // ---------- strategies ----------
   const [strategies, setStrategies] = useState<Strategy[]>([]);
@@ -145,6 +154,37 @@ const App: React.FC = () => {
 
   // ---------- flow: criteria (screen 2) → selection (screen 3) → launch ----------
   const [flow, setFlow] = useState<Flow | null>(null);
+
+  // Joined as a key so that the stocks are not asked again at each change of the strategy being edited.
+  const neededKey = [...new Set([...strategies, ...(flow ? [flow.strategy] : [])].flatMap((x) => stockEndpoints(x.criteria.stock)))].sort().join('\u0000');
+  useEffect(() => {
+    if (!source || !data) return;
+    const missing = (neededKey ? neededKey.split('\u0000') : []).filter((e) => !stockState.loaded.includes(e));
+    if (!missing.length) return;
+    let alive = true;
+    setStockLoading(true);
+    source
+      .loadStocks([...new Set(data.lines.map((l) => l.sku))], missing)
+      .then(
+        (levels) => {
+          if (!alive) return;
+          setStockError(null);
+          setStockState((cur) => ({ levels: [...cur.levels.filter((x) => !missing.includes(x.endpointId)), ...levels], loaded: [...cur.loaded, ...missing] }));
+        },
+        (e: Error) => {
+          if (!alive) return;
+          setStockError(e.message);
+          // Not asked again until the data is reloaded.
+          setStockState((cur) => ({ ...cur, loaded: [...cur.loaded, ...missing] }));
+        },
+      )
+      .finally(() => alive && setStockLoading(false));
+    return () => {
+      alive = false;
+      setStockLoading(false);
+    };
+  }, [source, data, neededKey, stockState.loaded]);
+  const stocks = stockState.levels;
   const [launching, setLaunching] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -156,7 +196,9 @@ const App: React.FC = () => {
     criteria: emptyCriteria(data?.statusOptions),
   });
 
-  const build = (s: Strategy) => (orders ? buildSelection(orders, s.criteria, data?.itemNames).selection : { orderIds: [], lineIds: {} });
+  const build = (s: Strategy) => (orders ? buildSelection(orders, s.criteria, { itemNames: data?.itemNames, stocks }).selection : { orderIds: [], lineIds: {} });
+
+  const handleSaveSchedule = (s: Strategy, schedule: Schedule | undefined) => persist({ ...s, schedule });
 
   const start = (f: Omit<Flow, 'selection'>) => {
     setError(null);
@@ -193,19 +235,25 @@ const App: React.FC = () => {
     }
   };
 
+  const sim = useMemo(() => {
+    if (!flow?.selection || !orders || flow.step !== 'simulation') return null;
+    return simulate(flow.selection, new Map(orders.map((o) => [o.id, o])), flow.strategy.criteria.stock, stocks);
+  }, [flow, orders, stocks]);
+
   const launch = async () => {
-    if (!flow?.selection || !orders || !source) return;
-    const byId = new Map(orders.map((o) => [o.id, o]));
-    const waveOrders: WaveOrder[] = flow.selection.orderIds
-      .filter((id) => byId.has(id))
-      .map((id, i) => {
-        const o = byId.get(id)!;
-        const keep = new Set(flow.selection!.lineIds[id] ?? o.lines.map((l) => l.id));
-        return { orderId: id, priority: i + 1, lines: o.lines.filter((l) => keep.has(l.id)).map((l) => ({ id: l.id, sku: l.sku, name: data?.itemNames?.[l.sku], quantity: l.quantity, status: l.status })) };
-      })
-      .filter((o) => o.lines.length);
+    if (!flow || !sim || !source) return;
+    const waveOrders: WaveOrder[] = sim.orders
+      .map((o) => ({
+        orderId: o.id,
+        lines: o.lines.filter((l) => l.kept).map((l) => ({
+          id: l.line.id, sku: l.line.sku, name: data?.itemNames?.[l.line.sku], quantity: l.line.quantity, status: l.line.status,
+          ...(l.endpointId ? { endpointId: l.endpointId } : {}),
+        })),
+      }))
+      .filter((o) => o.lines.length)
+      .map((o, i) => ({ ...o, priority: i + 1 }));
     if (!waveOrders.length) return setError(t('The wave is empty.'));
-    const totals = selectionTotals(flow.selection, byId);
+    const totals = sim.sent;
     const target = (await source.getSettings().catch(() => null))?.launchStatus || '';
     const question =
       t('Launch a wave of {orders} order(s), {lines} line(s), {units} unit(s)?', totals) +
@@ -255,7 +303,7 @@ const App: React.FC = () => {
     const onCriteria = flow.step === 'criteria';
     const footer = (
       <div className="os-actionbar">
-        <OsButton kind="secondary" icon="arrow-left" onClick={() => (onCriteria ? setFlow(null) : setFlow({ ...flow, step: 'criteria' }))}>
+        <OsButton kind="secondary" icon="arrow-left" onClick={() => (onCriteria ? setFlow(null) : setFlow({ ...flow, step: flow.step === 'simulation' ? 'selection' : 'criteria' }))}>
           {onCriteria ? t('Back to strategies') : t('Previous step')}
         </OsButton>
         <div className="os-row">
@@ -266,8 +314,10 @@ const App: React.FC = () => {
           )}
           {onCriteria ? (
             <OsButton iconEnd="arrow-right" disabled={!orders} onClick={toSelection}>{t('Continue')}</OsButton>
+          ) : flow.step === 'selection' ? (
+            <OsButton iconEnd="arrow-right" disabled={!flow.selection?.orderIds.length} onClick={() => setFlow({ ...flow, step: 'simulation' })}>{t('Simulate the orchestration')}</OsButton>
           ) : (
-            <OsButton icon="play" disabled={launching || !flow.selection?.orderIds.length} onClick={launch}>{launching ? t('Launching…') : t('Launch wave')}</OsButton>
+            <OsButton icon="check" disabled={launching || stockLoading || !sim?.sent.orders} onClick={launch}>{launching ? t('Launching…') : t('Validate and launch')}</OsButton>
           )}
         </div>
       </div>
@@ -278,8 +328,9 @@ const App: React.FC = () => {
           <PageHeader title={flow.manual ? t('Manual orchestration') : flow.strategy.name || t('New strategy')} onBack={() => setFlow(null)}
             badge={flow.manual ? undefined : flow.saved ? undefined : t('Not saved')} />
           <div className="os-card" style={{ padding: '12px 16px' }}>
-            <OsStepper steps={[t('Order selection'), t('Orders of the wave')]} current={onCriteria ? 0 : 1}
-              onStepClick={(i) => (i === 0 ? setFlow({ ...flow, step: 'criteria' }) : toSelection())} />
+            <OsStepper steps={[t('Order selection'), t('Orders of the wave'), t('Simulation and validation')]}
+              current={onCriteria ? 0 : flow.step === 'selection' ? 1 : 2}
+              onStepClick={(i) => (i === 0 ? setFlow({ ...flow, step: 'criteria' }) : i === 1 ? toSelection() : flow.selection && setFlow({ ...flow, step: 'simulation' }))} />
           </div>
           {error && <OsAlert color="red">{error}</OsAlert>}
           {notice && <OsAlert color="green">{notice}</OsAlert>}
@@ -289,7 +340,10 @@ const App: React.FC = () => {
               <CriteriaScreen manual={flow.manual} name={flow.strategy.name} description={flow.strategy.description}
                 onNameChange={(name) => set({ name })} onDescriptionChange={(description) => set({ description })}
                 criteria={flow.strategy.criteria} onChange={(criteria) => set({ criteria })}
-                orders={orders!} options={opts!} itemNames={data!.itemNames} />
+                orders={orders!} options={opts!} itemNames={data!.itemNames} stocks={stocks} stockError={stockError} />
+            ) : flow.step === 'simulation' ? (
+              <SimulationScreen sim={sim!} options={opts!} itemNames={data!.itemNames} stockSearch={!!flow.strategy.criteria.stock}
+                stockError={flow.strategy.criteria.stock ? stockError : null} stockLoading={stockLoading} />
             ) : (
               <SelectionScreen selection={flow.selection!} onChange={(selection) => setFlow({ ...flow, selection })}
                 orders={orders!} criteria={flow.strategy.criteria} options={opts!} itemNames={data!.itemNames}
@@ -321,6 +375,9 @@ const App: React.FC = () => {
               loading={strategiesLoading}
               orders={orders}
               itemNames={data?.itemNames}
+              stocks={stocks}
+              mode={source.mode}
+              onSaveSchedule={handleSaveSchedule}
               onManual={() => start({ manual: true, saved: false, step: 'criteria', strategy: blank(true) })}
               onCreate={() => start({ manual: false, saved: false, step: 'criteria', strategy: blank(false) })}
               onEdit={(s) => start({ manual: false, saved: true, step: 'criteria', strategy: JSON.parse(JSON.stringify(s)) })}
@@ -331,7 +388,7 @@ const App: React.FC = () => {
             />
           </>
         )}
-        {tab === 'waves' && <WavesTab source={source} notice={notice} />}
+        {tab === 'waves' && <WavesTab source={source} notice={notice} endpoints={opts?.endpoints} />}
         {tab === 'settings' && (
           <SettingsTab source={source} context={context ?? null} mode={source.mode} onModeChange={setMode} onContextChange={changeContext} onSaved={reloadData} />
         )}
