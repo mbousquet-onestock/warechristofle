@@ -33,6 +33,7 @@ export const SelectionScreen: React.FC<{
   const [armed, setArmed] = useState<string | null>(null);
 
   const ids = selection.orderIds;
+  const matchesItem = (sku: string, q: string) => sku.toLowerCase().includes(q) || (itemNames[sku] ?? '').toLowerCase().includes(q);
   const channelName = (id?: string) => options.channels.find((c) => c.id === id)?.name ?? id ?? '—';
 
   const moveTo = (id: string, index: number) => {
@@ -59,8 +60,8 @@ export const SelectionScreen: React.FC<{
     const q = addQuery.trim().toLowerCase();
     return orders
       .filter((o) => !inSel.has(o.id))
-      .filter((o) => !q || o.id.toLowerCase().includes(q) || (o.customer ?? '').toLowerCase().includes(q) || o.lines.some((l) => l.sku.toLowerCase().includes(q)));
-  }, [orders, ids, addQuery]);
+      .filter((o) => !q || o.id.toLowerCase().includes(q) || (o.customer ?? '').toLowerCase().includes(q) || o.lines.some((l) => matchesItem(l.sku, q)));
+  }, [orders, ids, addQuery, itemNames]);
   const add = (o: OrderSummary, top = false) => {
     const lines = pick(o) ?? o.lines;
     onChange({
@@ -74,8 +75,8 @@ export const SelectionScreen: React.FC<{
     return ids
       .map((id, i) => ({ id, priority: i + 1, o: byId.get(id) }))
       .filter((r): r is { id: string; priority: number; o: OrderSummary } => !!r.o)
-      .filter((r) => !q || r.id.toLowerCase().includes(q) || (r.o.customer ?? '').toLowerCase().includes(q) || r.o.lines.some((l) => l.sku.toLowerCase().includes(q)));
-  }, [ids, byId, filter]);
+      .filter((r) => !q || r.id.toLowerCase().includes(q) || (r.o.customer ?? '').toLowerCase().includes(q) || r.o.lines.some((l) => matchesItem(l.sku, q)));
+  }, [ids, byId, filter, itemNames]);
   const missing = ids.filter((id) => !byId.has(id));
 
   const allChecked = visible.length > 0 && visible.every((r) => checked.has(r.id));
@@ -100,7 +101,7 @@ export const SelectionScreen: React.FC<{
         {adding && (
           <div className="os-col" style={{ padding: '0 16px 16px', gap: 8 }}>
             <div className="os-row" style={{ flexWrap: 'nowrap' }}>
-              <input className="os-input" style={{ flex: 1 }} autoFocus placeholder={t('Search an order, a customer or a SKU')} aria-label={t('Search')} value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
+              <input className="os-input" style={{ flex: 1 }} autoFocus placeholder={t('Search an order, a customer or an item')} aria-label={t('Search')} value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
               <OsButton kind="tertiary" round icon="close" aria-label={t('Close')} title={t('Close')} onClick={() => setAdding(false)} />
             </div>
             <div className="os-table-wrap" style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid var(--border-primary)', borderRadius: 8 }}>
@@ -230,8 +231,8 @@ export const SelectionScreen: React.FC<{
                             <thead>
                               <tr>
                                 <th style={{ width: 40 }}>{t('In wave')}</th>
-                                <th>{t('Line')}</th>
-                                <th>{t('Item')}</th>
+                                <th>{t('Item code')}</th>
+                                <th>{t('Item title')}</th>
                                 <th>{t('Status')}</th>
                                 <th>{t('Stock point')}</th>
                                 <th className="r">{t('Quantity')}</th>
@@ -241,8 +242,8 @@ export const SelectionScreen: React.FC<{
                               {o.lines.map((l) => (
                                 <tr key={l.id} className={keep.has(l.id) ? '' : 'muted'}>
                                   <td><OsCheckbox checked={keep.has(l.id)} onChange={() => toggleLine(id, l.id)} /></td>
-                                  <td>{l.id}</td>
-                                  <td>{l.sku}{itemNames[l.sku] ? <span className="t-secondary"> · {itemNames[l.sku]}</span> : null}</td>
+                                  <td className="os-label-m" title={t('Line {id}', { id: l.id })}>{l.sku}</td>
+                                  <td>{itemNames[l.sku] ?? <span className="t-secondary">—</span>}</td>
                                   <td>{l.status}</td>
                                   <td>{l.endpointId ?? '—'}</td>
                                   <td className="r">{l.quantity}</td>

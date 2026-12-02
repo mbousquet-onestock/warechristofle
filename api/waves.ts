@@ -9,7 +9,7 @@ import { getConfig, ready } from './_lib/db.js';
 import { body, handle, HttpError, json, requireAdmin, tenantOf } from './_lib/http.js';
 import { call } from './_lib/onestock.js';
 
-type WaveLine = { id: string; sku: string; quantity: number; status: string };
+type WaveLine = { id: string; sku: string; name?: string; quantity: number; status: string };
 type WaveOrder = { orderId: string; priority: number; lines: WaveLine[] };
 type Wave = {
   id?: string;

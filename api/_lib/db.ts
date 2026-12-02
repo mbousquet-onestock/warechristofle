@@ -45,6 +45,16 @@ export async function ready(): Promise<postgres.Sql> {
         primary key (env, site_id, id)
       )`;
     await db`
+      create table if not exists item_names (
+        env text not null,
+        site_id text not null,
+        item_id text not null,
+        lang text not null,
+        name text,
+        updated_at timestamptz not null default now(),
+        primary key (env, site_id, item_id, lang)
+      )`;
+    await db`
       create table if not exists waves (
         env text not null,
         site_id text not null,

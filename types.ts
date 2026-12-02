@@ -144,6 +144,8 @@ export interface Selection {
 export interface WaveLine {
   id: string;
   sku: string;
+  /** Item title when known. */
+  name?: string;
   quantity: number;
   status: string;
 }

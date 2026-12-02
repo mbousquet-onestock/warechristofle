@@ -201,7 +201,7 @@ const App: React.FC = () => {
       .map((id, i) => {
         const o = byId.get(id)!;
         const keep = new Set(flow.selection!.lineIds[id] ?? o.lines.map((l) => l.id));
-        return { orderId: id, priority: i + 1, lines: o.lines.filter((l) => keep.has(l.id)).map((l) => ({ id: l.id, sku: l.sku, quantity: l.quantity, status: l.status })) };
+        return { orderId: id, priority: i + 1, lines: o.lines.filter((l) => keep.has(l.id)).map((l) => ({ id: l.id, sku: l.sku, name: data?.itemNames?.[l.sku], quantity: l.quantity, status: l.status })) };
       })
       .filter((o) => o.lines.length);
     if (!waveOrders.length) return setError(t('The wave is empty.'));

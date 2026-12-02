@@ -80,8 +80,8 @@ export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> =
                                 <tr>
                                   <th className="r" style={{ width: 70 }}>{t('Priority')}</th>
                                   <th>{t('Order')}</th>
-                                  <th>{t('Line')}</th>
-                                  <th>{t('Item')}</th>
+                                  <th>{t('Item code')}</th>
+                                  <th>{t('Item title')}</th>
                                   <th className="r">{t('Quantity')}</th>
                                   <th>{t('Result')}</th>
                                 </tr>
@@ -92,8 +92,8 @@ export const WavesTab: React.FC<{ source: DataSource; notice: string | null }> =
                                     <tr key={l.id}>
                                       <td className="r">{k === 0 ? o.priority : ''}</td>
                                       <td>{k === 0 ? o.orderId : ''}</td>
-                                      <td>{l.id}</td>
-                                      <td>{l.sku}</td>
+                                      <td className="os-label-m" title={t('Line {id}', { id: l.id })}>{l.sku}</td>
+                                      <td>{l.name ?? <span className="t-secondary">—</span>}</td>
                                       <td className="r">{l.quantity}</td>
                                       <td>{failed.has(l.id) ? <span style={{ color: 'var(--text-error, #c62828)' }}>{failed.get(l.id)}</span> : w.statusUpdate ? t('OK') : '—'}</td>
                                     </tr>

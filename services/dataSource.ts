@@ -5,6 +5,7 @@
 import type { Dataset, LaunchResult, NewWave, OrderLine, Settings, SettingsUpdate, Strategy, Wave } from '../types';
 import { api } from './api';
 import type { HostContext } from './context';
+import { LANG } from './i18n';
 import { emptyCriteria } from './selection';
 
 export type DataMode = 'static' | 'dynamic';
@@ -240,7 +241,12 @@ function dynamicSource(ctx: HostContext): DataSource {
         // Optional: without it, the channels found in the orders are offered.
         api<{ salesChannels: { id: string; name: string }[] }>(ctx, 'sales-channels').then((r) => r.salesChannels, () => []),
       ]);
-      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels };
+      // Item titles: optional, the SKU is shown alone when they cannot be read.
+      const ids = [...new Set(orders.lines.map((l) => l.sku))];
+      const itemNames = ids.length
+        ? await api<{ names: Record<string, string> }>(ctx, 'items', { method: 'POST', body: { ids: ids.slice(0, 2000), lang: LANG } }).then((r) => r.names, () => ({}))
+        : {};
+      return { lines: orders.lines, truncated: orders.truncated, statusOptions: settings.lineStatuses, salesChannels, itemNames };
     },
     getSettings: () => api<Settings>(ctx, 'config'),
     async saveSettings(u) {

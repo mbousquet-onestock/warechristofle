@@ -44,6 +44,7 @@ Onglet **Vagues** : historique des vagues lancées, avec le résultat du changem
 | `POST /api/login` | `POST /v3/login` |
 | `GET /api/orders` | `GET /v3/orders` filtré sur les statuts de lignes paramétrés (2 000 commandes max) ; champs optionnels (`line_item_groups.endpoint_id`, pays) redemandés sans eux si OneStock les refuse |
 | `GET /api/sales-channels` | `GET /v3/sales_channels` |
+| `POST /api/items` | `GET /v3/items/{id}` (feature `name`) pour les articles des commandes chargées, libellés gardés 24 h en base |
 | `POST /api/waves` | `PATCH /v3/line_item_groups/{id}` pour chaque ligne, si un statut après lancement est paramétré |
 | `GET/PUT /api/config`, `GET/PUT/PATCH/DELETE /api/strategies`, `GET/DELETE /api/waves` | base de données uniquement |
 
