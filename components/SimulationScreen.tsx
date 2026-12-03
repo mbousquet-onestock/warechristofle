@@ -33,11 +33,6 @@ export const SimulationScreen: React.FC<{
       {stockSearch && reservationsError && (
         <OsAlert color="orange">{t('The stock reservations could not be read: the stock on hand is used without deducting them. {error}', { error: reservationsError })}</OsAlert>
       )}
-      {stockSearch && (
-        <p className="os-label-s t-secondary" style={{ margin: 0 }}>
-          {t('Available stock = stock on hand − stock reserved at the stock point for other orders − safety stock. Orders are served in priority order and each order served uses the stock.')}
-        </p>
-      )}
 
       <section className="os-card flush">
         <div className="os-card-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>

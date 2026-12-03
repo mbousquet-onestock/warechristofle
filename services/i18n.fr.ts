@@ -404,7 +404,6 @@ export const fr: Record<string, string> = {
   "Orchestration ruleset \"{name}\" not found in the OMS.": "Jeu de règles « {name} » introuvable dans l’OMS.",
   "No stock point matches the rules of this ruleset.": "Aucun point de stock ne correspond aux règles de ce jeu de règles.",
   "The stock reservations could not be read: the stock on hand is used without deducting them. {error}": "Les réservations de stock n’ont pas pu être lues : le stock physique est utilisé sans les déduire. {error}",
-  "Available stock = stock on hand − stock reserved at the stock point for other orders − safety stock. Orders are served in priority order and each order served uses the stock.": "Stock disponible = stock physique − stock réservé sur le point de stock pour d’autres commandes − stock de sécurité. Les commandes sont servies par ordre de priorité et chaque commande servie consomme le stock.",
   "Remove {order} from the wave": "Retirer {order} de la vague",
   "Stock available for this order at the stock point, after the orders with a higher priority.": "Stock disponible pour cette commande sur le point de stock, après les commandes plus prioritaires.",
   "Available stock": "Stock disponible",
