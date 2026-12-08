@@ -1,0 +1,8 @@
+{
+  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "functions": {
+    "api/orders.ts": { "maxDuration": 60 },
+    "api/catalog.ts": { "maxDuration": 60 },
+    "api/cron.ts": { "maxDuration": 60 }
+  }
+}
